@@ -65,42 +65,47 @@ class AuditoriaAdapter(
 
         // Badge y color según tipo
         holder.tvBadgeTipo.text = ev.tituloBadge
-        when (ev.tipo) {
-            TipoAuditoriaEvento.VENTA -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#00E676"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            TipoAuditoriaEvento.SALA_INICIO -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#DEFF9A"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            TipoAuditoriaEvento.MODIFICACION -> {
+        when {
+            ev.tituloBadge.contains("PRECIO") -> {
                 holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FFD54F"))
                 holder.tvBadgeTipo.setTextColor(Color.BLACK)
             }
-            TipoAuditoriaEvento.FINALIZACION -> {
+            ev.tipo == TipoAuditoriaEvento.VENTA -> {
+                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#00E676"))
+                holder.tvBadgeTipo.setTextColor(Color.BLACK)
+            }
+            ev.tipo == TipoAuditoriaEvento.SALA_INICIO -> {
+                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#DEFF9A"))
+                holder.tvBadgeTipo.setTextColor(Color.BLACK)
+            }
+            ev.tipo == TipoAuditoriaEvento.MODIFICACION -> {
+                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FFB300"))
+                holder.tvBadgeTipo.setTextColor(Color.BLACK)
+            }
+            ev.tipo == TipoAuditoriaEvento.FINALIZACION -> {
                 holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#64B5F6"))
                 holder.tvBadgeTipo.setTextColor(Color.BLACK)
             }
-            TipoAuditoriaEvento.ELIMINACION -> {
+            ev.tipo == TipoAuditoriaEvento.ELIMINACION -> {
                 holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FF5252"))
                 holder.tvBadgeTipo.setTextColor(Color.WHITE)
             }
-            TipoAuditoriaEvento.EGRESO -> {
+            ev.tipo == TipoAuditoriaEvento.EGRESO -> {
                 holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FF8A80"))
                 holder.tvBadgeTipo.setTextColor(Color.BLACK)
             }
-            TipoAuditoriaEvento.PRODUCTO -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#BA68C8"))
-                holder.tvBadgeTipo.setTextColor(Color.WHITE)
+            ev.tipo == TipoAuditoriaEvento.PRODUCTO -> {
+                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#00E5FF"))
+                holder.tvBadgeTipo.setTextColor(Color.BLACK)
             }
         }
 
         holder.tvFechaHora.text = "⏰ ${ev.fechaHora}"
 
-        // Usuario y rol
+        // Usuario y rol (resalta quién puso el precio o modificó el catálogo)
         val rolTexto = if (ev.usuarioRol.isNotBlank()) " (${ev.usuarioRol})" else ""
-        holder.tvUsuario.text = "🧑‍💼 Usuario: ${ev.usuarioNombre}$rolTexto"
+        val etiquetaUsuario = if (ev.tituloBadge.contains("PRECIO")) "👤 Precio fijado por" else "🧑‍💼 Usuario"
+        holder.tvUsuario.text = "$etiquetaUsuario: ${ev.usuarioNombre}$rolTexto"
 
         // Dispositivo
         if (ev.dispositivo.isNotBlank()) {
@@ -125,11 +130,17 @@ class AuditoriaAdapter(
         // Monto y pago
         if (ev.monto > 0 || ev.metodoPago.isNotBlank()) {
             holder.tvMontoPago.visibility = View.VISIBLE
+            val esPrecio = ev.tituloBadge.contains("PRECIO")
             val signo = if (ev.tipo == TipoAuditoriaEvento.EGRESO) "-" else ""
-            val colorMonto = if (ev.tipo == TipoAuditoriaEvento.EGRESO || ev.tipo == TipoAuditoriaEvento.ELIMINACION) "#FF5252" else "#00E676"
+            val colorMonto = when {
+                esPrecio -> "#FFD54F"
+                ev.tipo == TipoAuditoriaEvento.EGRESO || ev.tipo == TipoAuditoriaEvento.ELIMINACION -> "#FF5252"
+                else -> "#00E676"
+            }
             holder.tvMontoPago.setTextColor(Color.parseColor(colorMonto))
             val metodoText = if (ev.metodoPago.isNotBlank()) " (${ev.metodoPago})" else ""
-            holder.tvMontoPago.text = "💰 ${if (ev.tipo == TipoAuditoriaEvento.EGRESO) "Egreso" else "Importe"}: $signo${ev.monto} Bs$metodoText"
+            val etiquetaMonto = if (esPrecio) "💲 Precio Asignado" else if (ev.tipo == TipoAuditoriaEvento.EGRESO) "Egreso" else "Importe"
+            holder.tvMontoPago.text = "💰 $etiquetaMonto: $signo${ev.monto} Bs$metodoText"
         } else {
             holder.tvMontoPago.visibility = View.GONE
         }

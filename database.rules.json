@@ -35,6 +35,14 @@
     "reservas": {
       ".read": true,
       ".write": true
+    },
+    "auditoria_productos": {
+      ".read": true,
+      ".write": true
+    },
+    "productos_catalogo": {
+      ".read": true,
+      ".write": true
     }
   }
 }

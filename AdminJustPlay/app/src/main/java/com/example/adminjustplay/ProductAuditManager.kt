@@ -149,7 +149,7 @@ class ProductAuditManager(
                 val catTag = if (ev.categoria.isNotBlank() && ev.categoria != "General") " (${ev.categoria})" else ""
                 tvTituloItem.text = "🍿 ${ev.nombreProducto}$catTag"
 
-                tvResp.text = "👤 Autor: ${ev.usuarioNombre} (${ev.usuarioRol})"
+                tvResp.text = "👤 Precio fijado por: ${ev.usuarioNombre} (${ev.usuarioRol})"
                 val dispStr = if (ev.dispositivoModelo.isNotBlank()) ev.dispositivoModelo else "Terminal POS / Móvil"
                 tvDisp.text = "📱 Dispositivo: $dispStr"
 
@@ -158,13 +158,18 @@ class ProductAuditManager(
                 tvDet.text = "$barCodeStr$detStr".trimStart(' ', '|')
 
                 // Comparación de cambios de precio y stock estilo registros
-                val textoHighlight = if (ev.tipoOperacion.uppercase() in listOf("EDICION", "MODIFICACION")) {
-                    "💰 ${ev.precioAnterior} Bs ➔ ${ev.precioNuevo} Bs  |  📦 Stock: ${ev.stockAnterior} ➔ ${ev.stockNuevo}"
+                val esCambioPrecio = ev.tipoOperacion.uppercase() in listOf("EDICION", "MODIFICACION", "MIGRACION_CODIGO") && ev.precioAnterior != ev.precioNuevo && ev.precioNuevo > 0.0
+                val textoHighlight = if (esCambioPrecio) {
+                    "💲 PRECIO ASIGNADO: ${ev.precioAnterior} Bs ➔ ${ev.precioNuevo} Bs  |  📦 Stock: ${ev.stockAnterior} ➔ ${ev.stockNuevo}"
+                } else if (ev.tipoOperacion.uppercase() == "CREACION") {
+                    "💲 PRECIO INICIAL: ${ev.precioNuevo} Bs  |  📦 Stock Inicial: ${ev.stockNuevo}"
+                } else if (ev.tipoOperacion.uppercase() == "ELIMINACION") {
+                    "🗑️ Eliminado del catálogo (Precio que tenía: ${ev.precioAnterior} Bs)"
                 } else {
                     "💰 Precio: ${ev.precioNuevo} Bs  |  📦 Stock: ${ev.stockNuevo}"
                 }
                 tvHighlight.text = textoHighlight
-                tvHighlight.setTextColor(Color.parseColor(if (ev.tipoOperacion.uppercase() == "ELIMINACION") "#FF5252" else "#00E676"))
+                tvHighlight.setTextColor(Color.parseColor(if (ev.tipoOperacion.uppercase() == "ELIMINACION") "#FF5252" else if (esCambioPrecio) "#FFD54F" else "#00E676"))
 
                 llContenedor.addView(itemView)
             }

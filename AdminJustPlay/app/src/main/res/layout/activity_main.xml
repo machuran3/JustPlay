@@ -494,9 +494,9 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="🛡️ Auditoría y Trazabilidad"
+                            android:text="📦 Auditoría de Catálogo &amp; Precios"
                             android:textColor="#FFFFFF"
-                            android:textSize="20sp"
+                            android:textSize="19sp"
                             android:textStyle="bold" />
                         <TextView
                             android:id="@+id/tvAuditoriaContador"
@@ -528,7 +528,7 @@
                                 android:id="@+id/tvAuditoriaResumen"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="📊 Resumen: 0 acciones registradas"
+                                android:text="📊 Resumen: 0 movimientos de productos"
                                 android:textColor="#FFFFFF"
                                 android:textSize="12sp"
                                 android:textStyle="bold"/>
@@ -536,7 +536,7 @@
                                 android:id="@+id/tvAuditoriaDesglose"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="🛒 0 Ventas | 🎬 0 Salas | ✏️ 0 Modif. | 🗑️ 0 Borrados"
+                                android:text="💲 0 Precios Asignados | 🛒 0 Ventas Prod. | 📦 0 Stock | 🗑️ 0 Borrados"
                                 android:textColor="#A0A0A0"
                                 android:textSize="11sp"
                                 android:layout_marginTop="3dp"/>
@@ -587,7 +587,7 @@
                             android:layout_marginStart="6dp"/>
                     </LinearLayout>
 
-                    <!-- FILTRO POR CATEGORIAS / SECCIONES (AUDITORIA) -->
+                    <!-- FILTRO POR TIPOS DE MOVIMIENTO DE PRODUCTO -->
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -600,39 +600,40 @@
                             android:gravity="center_vertical">
 
                             <CheckBox
-                                android:id="@+id/cbAuditFiltroCine"
+                                android:id="@+id/cbAuditFiltroPrecios"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🎬 Cines"
-                                android:textColor="#FFFFFF"
+                                android:text="💲 Precios Asignados"
+                                android:textColor="#FFD54F"
                                 android:textSize="12sp"
+                                android:textStyle="bold"
                                 android:checked="true"/>
 
                             <CheckBox
-                                android:id="@+id/cbAuditFiltroAutitos"
+                                android:id="@+id/cbAuditFiltroVentas"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🏎️ Volantes"
-                                android:textColor="#FFFFFF"
+                                android:text="🛒 Ventas Mostrador"
+                                android:textColor="#00E676"
                                 android:textSize="12sp"
                                 android:checked="true"
                                 android:layout_marginStart="8dp"/>
 
                             <CheckBox
-                                android:id="@+id/cbAuditFiltroDance"
+                                android:id="@+id/cbAuditFiltroStock"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="💃 Just Dance"
-                                android:textColor="#FFFFFF"
+                                android:text="📦 Ajustes de Stock"
+                                android:textColor="#00E5FF"
                                 android:textSize="12sp"
                                 android:checked="true"
                                 android:layout_marginStart="8dp"/>
 
                             <CheckBox
-                                android:id="@+id/cbAuditFiltroMostrador"
+                                android:id="@+id/cbAuditFiltroAltasBajas"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="🛒 Mostrador"
+                                android:text="✨ Altas / Bajas"
                                 android:textColor="#FFFFFF"
                                 android:textSize="12sp"
                                 android:checked="true"
@@ -643,7 +644,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal"
-                                android:gravity="center_vertical"/>
+                                android:gravity="center_vertical"
+                                android:visibility="gone"/>
                         </LinearLayout>
                     </HorizontalScrollView>
 
@@ -686,10 +688,10 @@
                                 android:id="@+id/btnAuditTipoSalas"
                                 android:layout_width="wrap_content"
                                 android:layout_height="34dp"
-                                android:text="🎬 Salas Puestas"
+                                android:text="💲 Precios Asignados"
                                 android:textSize="11sp"
                                 android:backgroundTint="#24283B"
-                                android:textColor="#FFFFFF"
+                                android:textColor="#FFD54F"
                                 android:textStyle="bold"
                                 android:layout_marginStart="6dp"
                                 android:paddingHorizontal="10dp"/>
@@ -698,7 +700,7 @@
                                 android:id="@+id/btnAuditTipoModif"
                                 android:layout_width="wrap_content"
                                 android:layout_height="34dp"
-                                android:text="✏️ Modificaciones"
+                                android:text="📦 Stock / Edición"
                                 android:textSize="11sp"
                                 android:backgroundTint="#24283B"
                                 android:textColor="#FFFFFF"

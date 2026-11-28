@@ -311,9 +311,34 @@ class FirebaseSyncService(
                 .put(jsonBody)
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            val success = client.newCall(request).execute().use { response ->
                 response.isSuccessful
             }
+
+            if (success) {
+                try {
+                    val auditData = mapOf(
+                        "tipo_operacion" to "EDICION",
+                        "codigo_barras" to product.barcode,
+                        "nombre_producto" to product.name,
+                        "categoria" to product.category,
+                        "precio_nuevo" to product.unitPrice,
+                        "stock_nuevo" to product.currentStock,
+                        "usuario_nombre" to "Cajero Desktop",
+                        "usuario_rol" to "POS Desktop",
+                        "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
+                        "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
+                        "timestamp" to System.currentTimeMillis(),
+                        "detalles" to "Guardado desde POS Desktop (${product.unitPrice} Bs | Stock: ${product.currentStock})"
+                    )
+                    val auditReq = Request.Builder()
+                        .url("$baseUrl/auditoria_productos.json")
+                        .post(gson.toJson(auditData).toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(auditReq).execute().close()
+                } catch (_: Exception) {}
+            }
+            success
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -329,9 +354,31 @@ class FirebaseSyncService(
                 .delete()
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            val success = client.newCall(request).execute().use { response ->
                 response.isSuccessful
             }
+
+            if (success) {
+                try {
+                    val auditData = mapOf(
+                        "tipo_operacion" to "ELIMINACION",
+                        "codigo_barras" to barcode,
+                        "nombre_producto" to "Producto $barcode",
+                        "usuario_nombre" to "Cajero Desktop",
+                        "usuario_rol" to "POS Desktop",
+                        "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
+                        "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
+                        "timestamp" to System.currentTimeMillis(),
+                        "detalles" to "Eliminado desde POS Desktop"
+                    )
+                    val auditReq = Request.Builder()
+                        .url("$baseUrl/auditoria_productos.json")
+                        .post(gson.toJson(auditData).toRequestBody(jsonMediaType))
+                        .build()
+                    client.newCall(auditReq).execute().close()
+                } catch (_: Exception) {}
+            }
+            success
         } catch (e: Exception) {
             e.printStackTrace()
             false

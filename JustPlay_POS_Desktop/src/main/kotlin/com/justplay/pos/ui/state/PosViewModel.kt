@@ -196,10 +196,12 @@ class PosViewModel(
     }
 
     fun switchTab(tab: String) {
+        val todayStr = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date())
         _uiState.update {
             it.copy(
                 currentTab = tab,
-                selectedPaymentMethod = if (tab == "POS") PaymentMethod.EFECTIVO else it.selectedPaymentMethod
+                selectedPaymentMethod = if (tab == "POS") PaymentMethod.EFECTIVO else it.selectedPaymentMethod,
+                scheduleSelectedDate = if (tab == "SCHEDULE") todayStr else it.scheduleSelectedDate
             )
         }
         if (tab == "SCHEDULE") {
@@ -220,6 +222,8 @@ class PosViewModel(
     }
 
     fun refreshSchedule() {
+        val todayStr = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date())
+        _uiState.update { it.copy(scheduleSelectedDate = todayStr) }
         scope.launch {
             roomManagementService.refreshRooms()
         }

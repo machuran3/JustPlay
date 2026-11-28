@@ -390,9 +390,11 @@ fun ScheduleDashboardPanel(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // 2. Tarjetas de Resumen KPI
+        // 2. Tarjetas de Resumen KPI (Responsive: Scroll horizontal si la pantalla es estrecha / media)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Card 1: Salas Ocupadas Ahora
@@ -400,7 +402,7 @@ fun ScheduleDashboardPanel(
                 shape = RoundedCornerShape(10.dp),
                 color = CardDark,
                 border = androidx.compose.foundation.BorderStroke(1.dp, if (activeOccupiedRooms.isNotEmpty()) AccentGreen else BorderDark),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 170.dp).weight(1f, fill = false)
             ) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("🟢", fontSize = 20.sp)
@@ -416,7 +418,7 @@ fun ScheduleDashboardPanel(
                 shape = RoundedCornerShape(10.dp),
                 color = CardDark,
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                modifier = Modifier.weight(1.3f)
+                modifier = Modifier.widthIn(min = 210.dp).weight(1.3f, fill = false)
             ) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("⏱️", fontSize = 20.sp)
@@ -435,7 +437,7 @@ fun ScheduleDashboardPanel(
                 shape = RoundedCornerShape(10.dp),
                 color = CardDark,
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 180.dp).weight(1f, fill = false)
             ) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("📅", fontSize = 20.sp)
@@ -451,7 +453,7 @@ fun ScheduleDashboardPanel(
                 shape = RoundedCornerShape(10.dp),
                 color = CardDark,
                 border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.widthIn(min = 180.dp).weight(1f, fill = false)
             ) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("🏎️", fontSize = 20.sp)
@@ -737,7 +739,9 @@ private fun CategoryScheduleGrid(
 ) {
     if (categoryRooms.isEmpty()) return
 
-    val headerTimeWidth = 105.dp
+    val headerTimeWidth = 100.dp
+    val minRoomColWidth = 135.dp
+    val scrollHorizontal = rememberScrollState()
 
     Column(
         modifier = Modifier
@@ -776,93 +780,116 @@ private fun CategoryScheduleGrid(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Encabezado de Columnas (Horario + Salas distribuidas al 100% de ancho)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF1E2337), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                .border(1.dp, BorderDark, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(headerTimeWidth)
-                    .height(40.dp)
-                    .background(Color(0xFF141724))
-                    .border(0.5.dp, BorderDark)
-                    .padding(4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("⏰ HORARIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val availableWidth = maxWidth
+            val totalRequiredWidth = headerTimeWidth + (minRoomColWidth * categoryRooms.size)
+            val needsHorizontalScroll = totalRequiredWidth > availableWidth
 
-            categoryRooms.forEach { room ->
-                val titleColor = when (room.categoria) {
-                    "Minicine" -> Color.White
-                    "Autitos" -> WarningYellow
-                    else -> Color(0xFFF48FB1)
-                }
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp)
-                        .background(Color(0xFF1A2138))
-                        .border(0.5.dp, BorderDark)
-                        .clickable { onRoomClick(room) }
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .then(
+                            if (needsHorizontalScroll) Modifier.horizontalScroll(scrollHorizontal)
+                            else Modifier
+                        )
                 ) {
-                    Text(
-                        text = "$categoryIcon ${room.nombre}",
-                        color = titleColor,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
+                    Column(
+                        modifier = if (needsHorizontalScroll) Modifier.width(totalRequiredWidth) else Modifier.fillMaxWidth()
+                    ) {
+                        // Encabezado de Columnas (Horario + Salas distribuidas al 100% de ancho o con ancho mínimo garantizado)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF1E2337), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .border(1.dp, BorderDark, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(headerTimeWidth)
+                                    .height(40.dp)
+                                    .background(Color(0xFF141724))
+                                    .border(0.5.dp, BorderDark)
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("⏰ HORARIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
 
-        // Filas por cada intervalo de hora (10:00 a 22:00)
-        hourSlots.forEach { (hourInt, hourRange) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(0.5.dp, Color(0xFF262A3D))
-            ) {
-                // Celda de Hora
-                Box(
-                    modifier = Modifier
-                        .width(headerTimeWidth)
-                        .height(72.dp)
-                        .background(Color(0xFF161826))
-                        .border(0.5.dp, BorderDark)
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = hourRange,
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                            categoryRooms.forEach { room ->
+                                val titleColor = when (room.categoria) {
+                                    "Minicine" -> Color.White
+                                    "Autitos" -> WarningYellow
+                                    else -> Color(0xFFF48FB1)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .then(
+                                            if (needsHorizontalScroll) Modifier.width(minRoomColWidth)
+                                            else Modifier.weight(1f)
+                                        )
+                                        .height(40.dp)
+                                        .background(Color(0xFF1A2138))
+                                        .border(0.5.dp, BorderDark)
+                                        .clickable { onRoomClick(room) }
+                                        .padding(4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "$categoryIcon ${room.nombre}",
+                                        color = titleColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
 
-                // Celdas de cada sala
-                categoryRooms.forEach { room ->
-                    val isOccupiedInSlot = isRoomOccupiedInHourSlot(room, hourInt, isToday)
-                    val matchingFinishedRecords = records.filter { rec ->
-                        isRecordInHourSlot(rec, room, categoryRooms, hourInt)
-                    }
-                    val matchingReservations = reservations.filter { res ->
-                        isReservationInHourSlot(res, room, categoryRooms, hourInt, reservationAssignments)
-                    }
+                        // Filas por cada intervalo de hora (10:00 a 22:00)
+                        hourSlots.forEach { (hourInt, hourRange) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(0.5.dp, Color(0xFF262A3D))
+                            ) {
+                                // Celda de Hora
+                                Box(
+                                    modifier = Modifier
+                                        .width(headerTimeWidth)
+                                        .height(72.dp)
+                                        .background(Color(0xFF161826))
+                                        .border(0.5.dp, BorderDark)
+                                        .padding(4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = hourRange,
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(72.dp)
+                                // Celdas de cada sala
+                                categoryRooms.forEach { room ->
+                                    val isOccupiedInSlot = isRoomOccupiedInHourSlot(room, hourInt, isToday)
+                                    val matchingFinishedRecords = records.filter { rec ->
+                                        isRecordInHourSlot(rec, room, categoryRooms, hourInt)
+                                    }
+                                    val matchingReservations = reservations.filter { res ->
+                                        isReservationInHourSlot(res, room, categoryRooms, hourInt, reservationAssignments)
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .then(
+                                                if (needsHorizontalScroll) Modifier.width(minRoomColWidth)
+                                                else Modifier.weight(1f)
+                                            )
+                                            .height(72.dp)
                             .background(
                                 when {
                                     isOccupiedInSlot -> Color(0xFF143322)
@@ -1060,7 +1087,20 @@ private fun CategoryScheduleGrid(
                 }
             }
         }
+
+        if (needsHorizontalScroll) {
+            HorizontalScrollbar(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp),
+                adapter = rememberScrollbarAdapter(scrollHorizontal)
+            )
+        }
     }
+}
+}
+}
+}
 }
 }
 
@@ -1078,23 +1118,41 @@ private fun ScheduleTableView(
     reservationAssignments: Map<String, List<Int>> = emptyMap(),
     onRoomClick: (Room) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        // Cabecera de la Tabla
-        Row(
+    val scrollHorizontal = rememberScrollState()
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        val availableWidth = maxWidth
+        val minTableWidth = 800.dp
+        val needsHorizontalScroll = availableWidth < minTableWidth
+
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF1E2337), RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .then(
+                    if (needsHorizontalScroll) Modifier.horizontalScroll(scrollHorizontal)
+                    else Modifier
+                )
+                .then(
+                    if (needsHorizontalScroll) Modifier.width(minTableWidth)
+                    else Modifier.fillMaxWidth()
+                )
         ) {
-            Text("RECURSO / SALA", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-            Text("ESTADO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("CLIENTE", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-            Text("HORA INICIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("HORA SALIDA / FIN", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-            Text("VOLANTES / DETALLES", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-            Text("COBRO / ADELANTO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-        }
+            // Cabecera de la Tabla
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF1E2337), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("RECURSO / SALA", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
+                Text("ESTADO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("CLIENTE", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
+                Text("HORA INICIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("HORA SALIDA / FIN", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
+                Text("VOLANTES / DETALLES", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
+                Text("COBRO / ADELANTO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+            }
 
         fun extractRoomNumber(name: String, id: Int): Int {
             val num = Regex("""\d+""").find(name)?.value?.toIntOrNull()
@@ -1243,7 +1301,17 @@ private fun ScheduleTableView(
                 }
             }
         }
+
+        if (needsHorizontalScroll) {
+            HorizontalScrollbar(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp),
+                adapter = rememberScrollbarAdapter(scrollHorizontal)
+            )
+        }
     }
+}
 }
 
 private fun normalizeDate(dateStr: String?): String {

@@ -38,7 +38,7 @@ fun RoomReservationsSidebar(
     onViewReceipt: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedDateFilter by remember { mutableStateOf("TODAS") } // "HOY", "PROXIMAS", "TODAS"
+    var selectedDateFilter by remember { mutableStateOf("HOY") } // "HOY", "PROXIMAS", "TODAS"
     var reservationToDelete by remember { mutableStateOf<Reservation?>(null) }
 
     val todayStr = remember {

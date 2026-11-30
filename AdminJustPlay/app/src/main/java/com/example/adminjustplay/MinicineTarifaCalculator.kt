@@ -58,7 +58,7 @@ object MinicineTarifaCalculator {
 
     fun parsearTextoAMinutos(texto: String): Int {
         val t = texto.trim().lowercase()
-        if (t.isEmpty() || t == "libre" || t == "tiempo libre") return 0
+        if (t.isEmpty() || t == "libre" || t == "tiempo libre" || t.contains("asignar")) return 0
         if (t.contains(":")) {
             val parts = t.split(":")
             val h = parts[0].trim().toIntOrNull() ?: 0

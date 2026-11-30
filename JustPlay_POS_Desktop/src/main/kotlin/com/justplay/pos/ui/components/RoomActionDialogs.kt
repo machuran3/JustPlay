@@ -75,11 +75,24 @@ fun RoomDetailDialog(
     var gameOrMovie by remember(room, prefillReservation) {
         mutableStateOf(room.pelicula ?: "")
     }
+    val isMinicineRoom = room.categoria == "Minicine" || room.id < 100
     var manualTimeText by remember(room, prefillReservation) {
-        mutableStateOf(if (!isOccupied && prefillReservation != null && prefillReservation.duracion.isNotBlank()) prefillReservation.duracion else "")
+        mutableStateOf(
+            when {
+                !isOccupied && prefillReservation != null && isMinicineRoom -> "Tiempo por asignar"
+                !isOccupied && prefillReservation != null && prefillReservation.duracion.isNotBlank() -> prefillReservation.duracion
+                else -> ""
+            }
+        )
     }
     var selectedDurationPreset by remember(room, prefillReservation) {
-        mutableStateOf<Int?>(if (!isOccupied && prefillReservation != null) prefillReservation.parseDurationMinutes() else null)
+        mutableStateOf<Int?>(
+            when {
+                !isOccupied && prefillReservation != null && isMinicineRoom -> 0
+                !isOccupied && prefillReservation != null -> prefillReservation.parseDurationMinutes()
+                else -> null
+            }
+        )
     }
     // Precio base sugerido: Minicine = 35 Bs, Volantes/Just Dance = 15 Bs
     var priceText by remember(room, prefillReservation) {
@@ -490,8 +503,8 @@ fun RoomDetailDialog(
                                             }
                                         }
                                     },
-                                    label = { Text("Tiempo (Ej: 1:20 o minutos)", fontSize = 11.sp) },
-                                    placeholder = { Text("Ej: 1:20", fontSize = 11.sp) },
+                                    label = { Text("Tiempo (Ej: 1:20 o Por asignar)", fontSize = 11.sp) },
+                                    placeholder = { Text("Ej: 1:20 o Tiempo por asignar", fontSize = 11.sp) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -558,9 +571,9 @@ fun RoomDetailDialog(
                                 // Fila 2 de Atajos de Duración
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     val row2 = if (isMinicine) {
-                                        listOf(180 to "3h (70 Bs)", 240 to "4h (100 Bs)", 0 to "Libre")
+                                        listOf(180 to "3h (70 Bs)", 240 to "4h (100 Bs)", 0 to "Por asignar")
                                     } else {
-                                        listOf(120 to "2 horas", 0 to "Tiempo Libre")
+                                        listOf(120 to "2 horas", 0 to "Tiempo por asignar")
                                     }
                                     for ((mins, label) in row2) {
                                         val isSelected = selectedDurationPreset == mins
@@ -571,7 +584,7 @@ fun RoomDetailDialog(
                                                     120 -> "2:00"
                                                     180 -> "3:00"
                                                     240 -> "4:00"
-                                                    0 -> "Libre"
+                                                    0 -> "Tiempo por asignar"
                                                     else -> "$mins"
                                                 }
                                                 if (isMinicine) {

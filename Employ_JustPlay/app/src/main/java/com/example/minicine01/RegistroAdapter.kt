@@ -10,11 +10,29 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class RegistroAdapter(
     private val listaRegistro: List<RegistroEntry>,
     private val onEliminarRegistro: (RegistroEntry) -> Unit
 ) : RecyclerView.Adapter<RegistroAdapter.RegistroViewHolder>() {
+
+    companion object {
+        fun esRegistroDeHoy(fechaHora: String?): Boolean {
+            if (fechaHora.isNullOrBlank()) return false
+            val hoy = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
+            val parteFecha = fechaHora.trim().substringBefore(" ").replace("-", "/")
+            val partes = parteFecha.split("/")
+            val fechaNorm = if (partes.size == 3 && partes[0].length == 4) {
+                "${partes[2].padStart(2, '0')}/${partes[1].padStart(2, '0')}/${partes[0]}"
+            } else if (partes.size == 3) {
+                "${partes[0].padStart(2, '0')}/${partes[1].padStart(2, '0')}/${partes[2]}"
+            } else parteFecha
+            return fechaNorm == hoy
+        }
+    }
 
     class RegistroViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvRegFechaHora: TextView = view.findViewById(R.id.tvRegFechaHora)
@@ -91,6 +109,8 @@ class RegistroAdapter(
             holder.tvRegVolantes.visibility = View.GONE
         }
 
+        val esDeHoy = esRegistroDeHoy(registro.fechaHora)
+
         // Comprobante QR
         if (!registro.comprobanteUri.isNullOrEmpty()) {
             holder.btnVerComprobante.visibility = View.VISIBLE
@@ -100,6 +120,14 @@ class RegistroAdapter(
                     registro.comprobanteUri!!,
                     "Comprobante: ${registro.nombreElemento} (${registro.cliente})"
                 ) { nuevaCadena ->
+                    if (!esDeHoy) {
+                        Toast.makeText(
+                            holder.itemView.context,
+                            "🔒 Solo el Administrador puede modificar comprobantes de días pasados.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@mostrarDialogoVerComprobante
+                    }
                     registro.comprobanteUri = nuevaCadena
                     if (registro.idFirebase.isNotEmpty()) {
                         com.google.firebase.database.FirebaseDatabase.getInstance().reference
@@ -117,8 +145,24 @@ class RegistroAdapter(
             holder.btnVerComprobante.visibility = View.GONE
         }
 
+        if (!esDeHoy) {
+            holder.btnEliminarRegistro.text = "🔒 Pasado"
+            holder.btnEliminarRegistro.setTextColor(Color.parseColor("#78829C"))
+        } else {
+            holder.btnEliminarRegistro.text = "🗑️ Eliminar"
+            holder.btnEliminarRegistro.setTextColor(Color.parseColor("#FF5252"))
+        }
+
         holder.btnEliminarRegistro.setOnClickListener {
             val context = holder.itemView.context
+            if (!esDeHoy) {
+                Toast.makeText(
+                    context,
+                    "🔒 Bloqueado: Solo el Administrador puede eliminar o modificar registros de días anteriores.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
 
             val input = EditText(context).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD

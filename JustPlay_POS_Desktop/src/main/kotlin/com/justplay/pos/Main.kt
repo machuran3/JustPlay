@@ -508,6 +508,7 @@ fun main() = application {
                         initialProduct = state.selectedProductForEdit,
                         prefillBarcode = state.manualBarcodeText,
                         existingProducts = state.productsCatalog,
+                        workerPermissions = state.workerPermissions,
                         onSaveProduct = { prod, oldCode -> viewModel.saveProduct(prod, oldCode) },
                         onDeleteProduct = { viewModel.deleteProduct(it) },
                         onDismiss = { viewModel.closeProductManager() }

@@ -3,6 +3,14 @@ package com.justplay.pos.ui.state
 import com.justplay.pos.core.models.*
 import com.justplay.pos.services.AutoUpdaterService
 
+data class WorkerPermissions(
+    val crearProducto: Boolean = true,
+    val editarProducto: Boolean = true,
+    val eliminarProducto: Boolean = true,
+    val ajustarStock: Boolean = true,
+    val eliminarRegistroHoy: Boolean = true
+)
+
 data class PosUiState(
     val cartItems: List<CartItem> = emptyList(),
     val totalAmount: Double = 0.0,
@@ -74,6 +82,7 @@ data class PosUiState(
     val minRequiredVersion: String = "1.0.0",
     val isDeviceRevoked: Boolean = false,
     val isVersionObsolete: Boolean = false,
+    val workerPermissions: WorkerPermissions = WorkerPermissions(),
 
     // Estados Anti-Spam y Exportación General
     val isProcessingSale: Boolean = false,

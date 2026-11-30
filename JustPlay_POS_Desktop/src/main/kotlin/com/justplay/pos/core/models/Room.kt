@@ -138,7 +138,7 @@ data class Room(
         if (estado != RoomState.OCUPADA) return "Disponible"
         val millis = calcularTiempoRestanteMillis()
         if (millis <= 0 && (endTimeMillis ?: 0L) > 0L) return "⏰ ¡Tiempo Finalizado!"
-        if (horaFinProgramada == "Libre" || (endTimeMillis == null && horaFinProgramada.isNullOrBlank())) return "Tiempo Libre"
+        if (horaFinProgramada == "Libre" || horaFinProgramada == "Tiempo por asignar" || (endTimeMillis == null && horaFinProgramada.isNullOrBlank())) return "Tiempo por asignar"
 
         val totalSeconds = millis / 1000
         val hours = totalSeconds / 3600
@@ -157,10 +157,10 @@ data class Room(
      */
     fun obtenerHoraSalidaFormateada(): String {
         if (estado != RoomState.OCUPADA) return "N/A"
-        if (horaFinProgramada == "Libre" || (endTimeMillis == null && horaFinProgramada.isNullOrBlank())) {
-            return "Tiempo Libre"
+        if (horaFinProgramada == "Libre" || horaFinProgramada == "Tiempo por asignar" || (endTimeMillis == null && horaFinProgramada.isNullOrBlank())) {
+            return "Tiempo por asignar"
         }
-        if (!horaFinProgramada.isNullOrBlank() && horaFinProgramada != "Libre") {
+        if (!horaFinProgramada.isNullOrBlank() && horaFinProgramada != "Libre" && horaFinProgramada != "Tiempo por asignar") {
             return horaFinProgramada
         }
         val end = endTimeMillis ?: return "N/A"

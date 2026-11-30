@@ -64,6 +64,9 @@ class DeviceSecurityService(
     private val _minRequiredVersionFlow = MutableStateFlow("1.0.0")
     val minRequiredVersionFlow: StateFlow<String> = _minRequiredVersionFlow.asStateFlow()
 
+    private val _workerPermissionsFlow = MutableStateFlow(com.justplay.pos.ui.state.WorkerPermissions())
+    val workerPermissionsFlow: StateFlow<com.justplay.pos.ui.state.WorkerPermissions> = _workerPermissionsFlow.asStateFlow()
+
     private var heartbeatJob: Job? = null
 
     init {
@@ -233,6 +236,18 @@ class DeviceSecurityService(
                         posHabilitadoGlobal = configMap["habilitado"] as? Boolean
                             ?: configMap["pos_habilitado"] as? Boolean ?: true
                         permitirTodasLasPc = configMap["permitir_todas_las_pc"] as? Boolean ?: true
+
+                        @Suppress("UNCHECKED_CAST")
+                        val permsMap = configMap["permisos_trabajadores"] as? Map<String, Any?>
+                        if (permsMap != null) {
+                            _workerPermissionsFlow.value = com.justplay.pos.ui.state.WorkerPermissions(
+                                crearProducto = permsMap["crear_producto"] as? Boolean ?: true,
+                                editarProducto = permsMap["editar_producto"] as? Boolean ?: true,
+                                eliminarProducto = permsMap["eliminar_producto"] as? Boolean ?: true,
+                                ajustarStock = permsMap["ajustar_stock"] as? Boolean ?: true,
+                                eliminarRegistroHoy = permsMap["eliminar_registro_hoy"] as? Boolean ?: true
+                            )
+                        }
                     }
                 }
             }

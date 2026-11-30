@@ -426,7 +426,7 @@ class FirebaseRoomRepository(
                 val cal = Calendar.getInstance()
                 cal.timeInMillis = endTime
                 SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
-            } else "Libre"
+            } else "Tiempo por asignar"
 
             val updatedRoom = existing.copy(
                 estado = RoomState.OCUPADA,

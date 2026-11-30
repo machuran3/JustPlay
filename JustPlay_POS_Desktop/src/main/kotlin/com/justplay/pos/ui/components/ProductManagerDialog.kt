@@ -25,21 +25,35 @@ fun ProductManagerDialog(
     initialProduct: Product?,
     prefillBarcode: String = "",
     existingProducts: List<Product> = emptyList(),
+    workerPermissions: com.justplay.pos.ui.state.WorkerPermissions = com.justplay.pos.ui.state.WorkerPermissions(),
     onSaveProduct: (Product, String?) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val canEditInfo = if (initialProduct == null) workerPermissions.crearProducto else workerPermissions.editarProducto
+    val canEditStock = if (initialProduct == null) workerPermissions.crearProducto else workerPermissions.ajustarStock
+    val canDelete = initialProduct != null && workerPermissions.eliminarProducto
     var barcode by remember { mutableStateOf(initialProduct?.barcode ?: prefillBarcode) }
     var name by remember { mutableStateOf(initialProduct?.name ?: "") }
     
     val initialGramajeRaw = initialProduct?.gramaje?.trim() ?: ""
     val unitRegex = remember { Regex("""(?i)^([\d.,]+)\s*([a-zA-ZáéíóúÁÉÍÓÚ]+)?$""") }
     val initialMatch = remember { unitRegex.find(initialGramajeRaw) }
-    var gramajeQty by remember { mutableStateOf(initialMatch?.groupValues?.getOrNull(1) ?: initialGramajeRaw) }
+    val isInitialOnlyUnit = initialGramajeRaw.equals("u", ignoreCase = true) || initialGramajeRaw.equals("unidad", ignoreCase = true)
+    var gramajeQty by remember {
+        mutableStateOf(
+            when {
+                isInitialOnlyUnit -> ""
+                initialMatch != null -> initialMatch.groupValues.getOrNull(1) ?: ""
+                else -> initialGramajeRaw
+            }
+        )
+    }
     var selectedUnit by remember {
         val parsedUnit = initialMatch?.groupValues?.getOrNull(2)?.lowercase() ?: ""
         mutableStateOf(
             when {
+                isInitialOnlyUnit -> "u"
                 parsedUnit.startsWith("ml") -> "ml"
                 parsedUnit.startsWith("l") -> "L"
                 parsedUnit.startsWith("kg") || parsedUnit.startsWith("kilo") -> "kg"
@@ -56,12 +70,18 @@ fun ProductManagerDialog(
 
     val effectiveGramaje = remember(gramajeQty, selectedUnit, customUnitText) {
         val q = gramajeQty.trim()
-        if (q.isBlank()) ""
-        else {
-            val u = if (selectedUnit == "Otro") customUnitText.trim() else selectedUnit
-            if (u.isBlank()) q else "$q $u"
+        val u = if (selectedUnit == "Otro") customUnitText.trim() else selectedUnit
+        when {
+            selectedUnit == "u" -> if (q.isBlank()) "u" else "$q u"
+            selectedUnit == "Otro" -> when {
+                u.isBlank() -> ""
+                q.isBlank() -> u
+                else -> "$q $u"
+            }
+            else -> if (q.isBlank()) "" else "$q $u"
         }
     }
+    val isGramajeValid = effectiveGramaje.isNotBlank()
 
     var isSaving by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf(initialProduct?.category ?: "Snacks") }
@@ -112,7 +132,7 @@ fun ProductManagerDialog(
                 it.name.trim().equals(cleanName, ignoreCase = true)
     }
 
-    val canSave = cleanBarcode.isNotBlank() && cleanName.isNotBlank() && !isDuplicateBarcode && !isDuplicateNameAndGramaje && !isCostInvalid && parsedPrice > 0.0 && (parsedPrice > parsedCost)
+    val canSave = (canEditInfo || canEditStock) && cleanBarcode.isNotBlank() && cleanName.isNotBlank() && (isGramajeValid || !canEditInfo) && !isDuplicateBarcode && !isDuplicateNameAndGramaje && !isCostInvalid && parsedPrice > 0.0 && (parsedPrice > parsedCost)
 
     val performSave: () -> Unit = {
         if (canSave && !isSaving && parsedPrice > parsedCost) {
@@ -172,12 +192,35 @@ fun ProductManagerDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (!canEditInfo || !canEditStock) {
+                    Surface(
+                        color = WarningYellow.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    ) {
+                        val msg = when {
+                            !canEditInfo && canEditStock -> "🔒 Modo Solo Stock: El Administrador deshabilitó editar datos/precios; solo puedes ajustar el stock."
+                            canEditInfo && !canEditStock -> "🔒 Stock Bloqueado: El Administrador deshabilitó modificar el stock."
+                            else -> "🔒 Solo Lectura: El Administrador restringió la edición de este producto."
+                        }
+                        Text(
+                            text = msg,
+                            color = WarningYellow,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
 
                 // Código de Barras (Editable)
                 OutlinedTextField(
                     value = barcode,
-                    onValueChange = { barcode = it },
+                    onValueChange = { if (canEditInfo) barcode = it },
+                    enabled = canEditInfo,
                     label = { Text("Código de Barras", fontSize = 12.sp) },
                     isError = isDuplicateBarcode,
                     singleLine = true,
@@ -208,7 +251,8 @@ fun ProductManagerDialog(
                 // Nombre del producto
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { if (canEditInfo) name = it },
+                    enabled = canEditInfo,
                     label = { Text("Nombre del Producto", fontSize = 12.sp) },
                     isError = isDuplicateNameAndGramaje,
                     singleLine = true,
@@ -259,7 +303,8 @@ fun ProductManagerDialog(
                 ) {
                     OutlinedTextField(
                         value = gramajeQty,
-                        onValueChange = { gramajeQty = it },
+                        onValueChange = { if (canEditInfo) gramajeQty = it },
+                        enabled = canEditInfo,
                         label = { Text("Cantidad / Gramaje", fontSize = 11.sp) },
                         placeholder = { Text("500, 1.5, 250", fontSize = 11.sp, color = TextMuted) },
                         singleLine = true,
@@ -278,7 +323,8 @@ fun ProductManagerDialog(
                     if (selectedUnit == "Otro") {
                         OutlinedTextField(
                             value = customUnitText,
-                            onValueChange = { customUnitText = it },
+                            onValueChange = { if (canEditInfo) customUnitText = it },
+                            enabled = canEditInfo,
                             label = { Text("Unidad", fontSize = 11.sp) },
                             placeholder = { Text("pack, barra", fontSize = 11.sp, color = TextMuted) },
                             singleLine = true,
@@ -306,7 +352,8 @@ fun ProductManagerDialog(
                     listOf("ml", "L", "g", "kg", "u", "Otro").forEach { unitOpt ->
                         FilterChip(
                             selected = selectedUnit == unitOpt,
-                            onClick = { selectedUnit = unitOpt },
+                            onClick = { if (canEditInfo) selectedUnit = unitOpt },
+                            enabled = canEditInfo,
                             label = { Text(unitOpt, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = SurfaceDark,
@@ -328,6 +375,14 @@ fun ProductManagerDialog(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(start = 2.dp, top = 4.dp)
                     )
+                } else {
+                    Text(
+                        text = "⚠️ Obligatorio: Ingresa la cantidad/gramaje o selecciona 'u' (Unidad).",
+                        color = AlertRed,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp, top = 4.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -342,7 +397,8 @@ fun ProductManagerDialog(
                     listOf("Snack", "Bebidas", "Golosinas").forEach { cat ->
                         FilterChip(
                             selected = category.equals(cat, ignoreCase = true) || (cat == "Snack" && category.startsWith("Snack", ignoreCase = true)),
-                            onClick = { category = cat },
+                            onClick = { if (canEditInfo) category = cat },
+                            enabled = canEditInfo,
                             label = { Text(cat, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = SurfaceDark,
@@ -365,7 +421,8 @@ fun ProductManagerDialog(
                 ) {
                     OutlinedTextField(
                         value = price,
-                        onValueChange = { price = it },
+                        onValueChange = { if (canEditInfo) price = it },
+                        enabled = canEditInfo,
                         label = { Text("Precio Venta (Bs)", fontSize = 11.sp) },
                         isError = isCostInvalid,
                         singleLine = true,
@@ -384,7 +441,8 @@ fun ProductManagerDialog(
 
                     OutlinedTextField(
                         value = costPrice,
-                        onValueChange = { costPrice = it },
+                        onValueChange = { if (canEditInfo) costPrice = it },
+                        enabled = canEditInfo,
                         label = { Text("Costo Compra (Bs)", fontSize = 11.sp) },
                         isError = isCostInvalid,
                         singleLine = true,
@@ -421,7 +479,8 @@ fun ProductManagerDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         OutlinedTextField(
                             value = stockInput,
-                            onValueChange = { stockInput = it },
+                            onValueChange = { if (canEditStock) stockInput = it },
+                            enabled = canEditStock,
                             label = { Text("Stock Actual (o +10)", fontSize = 11.sp) },
                             placeholder = { Text("Ej: 40 o +10", fontSize = 11.sp, color = TextMuted) },
                             singleLine = true,
@@ -450,7 +509,8 @@ fun ProductManagerDialog(
 
                     OutlinedTextField(
                         value = minStock,
-                        onValueChange = { minStock = it },
+                        onValueChange = { if (canEditStock) minStock = it },
+                        enabled = canEditStock,
                         label = { Text("Alerta Stock Mínimo", fontSize = 11.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -481,9 +541,12 @@ fun ProductManagerDialog(
                         ) {
                             TextButton(
                                 onClick = {
-                                    val currentNum = stockInput.removePrefix("+").toIntOrNull() ?: baseStock
-                                    stockInput = (currentNum + delta).toString()
+                                    if (canEditStock) {
+                                        val currentNum = stockInput.removePrefix("+").toIntOrNull() ?: baseStock
+                                        stockInput = (currentNum + delta).toString()
+                                    }
                                 },
+                                enabled = canEditStock,
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 modifier = Modifier.height(24.dp)
                             ) {
@@ -501,9 +564,9 @@ fun ProductManagerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (initialProduct != null) {
+                    if (canDelete) {
                         Button(
-                            onClick = { onDeleteProduct(initialProduct.barcode) },
+                            onClick = { onDeleteProduct(initialProduct!!.barcode) },
                             colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
                             shape = RoundedCornerShape(8.dp)
                         ) {

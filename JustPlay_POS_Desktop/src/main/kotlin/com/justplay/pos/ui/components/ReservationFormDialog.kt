@@ -64,7 +64,7 @@ fun ReservationFormDialog(
     }
 
     var durationText by remember { mutableStateOf(initialReservation?.duracion?.ifBlank { "1:00" } ?: "1:00") }
-    var volantesCount by remember { mutableStateOf(initialReservation?.cantidadVolantes ?: 1) }
+    var volantesCountText by remember { mutableStateOf((initialReservation?.cantidadVolantes ?: 1).coerceAtLeast(1).toString()) }
 
     var adelantoAmount by remember { mutableStateOf(initialReservation?.adelanto ?: "") }
     var adelantoMethod by remember { mutableStateOf(initialReservation?.metodoPagoAdelanto?.ifBlank { "Efectivo" } ?: "Efectivo") }
@@ -97,7 +97,7 @@ fun ReservationFormDialog(
                 metodoPagoAdelanto = adelantoMethod.trim(),
                 comprobanteUri = comprobanteUri,
                 duracion = durationText.trim().ifBlank { "1:00" },
-                cantidadVolantes = if (isAutitos) volantesCount else 1,
+                cantidadVolantes = if (isAutitos) (volantesCountText.toIntOrNull()?.coerceIn(1, 20) ?: 1) else 1,
                 asistio = initialReservation?.asistio ?: false,
                 horaLlegada = initialReservation?.horaLlegada
             )
@@ -349,19 +349,60 @@ fun ReservationFormDialog(
                         )
 
                         if (isAutitos) {
-                            OutlinedTextField(
-                                value = volantesCount.toString(),
-                                onValueChange = { volantesCount = it.toIntOrNull()?.coerceIn(1, 10) ?: 1 },
-                                label = { Text("🏎️ Volantes Reservados") },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = AccentGreen,
-                                    unfocusedBorderColor = BorderDark,
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cur = volantesCountText.toIntOrNull() ?: 1
+                                        if (cur > 1) volantesCountText = (cur - 1).toString()
+                                    },
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(40.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("-", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+
+                                OutlinedTextField(
+                                    value = volantesCountText,
+                                    onValueChange = { input ->
+                                        val digits = input.filter { it.isDigit() }
+                                        if (digits.isEmpty()) {
+                                            volantesCountText = ""
+                                        } else {
+                                            val num = digits.toIntOrNull()
+                                            if (num != null && num <= 20) {
+                                                volantesCountText = digits
+                                            }
+                                        }
+                                    },
+                                    label = { Text("🏎️ Carritos / Vol.", fontSize = 11.sp) },
+                                    placeholder = { Text("1", color = TextMuted) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = AccentGreen,
+                                        unfocusedBorderColor = BorderDark,
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val cur = volantesCountText.toIntOrNull() ?: 1
+                                        if (cur < 20) volantesCountText = (cur + 1).toString()
+                                    },
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier.size(40.dp),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AccentLime)
+                                }
+                            }
                         }
                     }
 

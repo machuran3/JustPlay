@@ -136,6 +136,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var roomAuditManager: RoomAuditManager
     private lateinit var productAuditManager: ProductAuditManager
     private lateinit var egresosManager: EgresosManager
+
+    // PERMISOS CONTROLADOS POR ADMINISTRADOR EN TIEMPO REAL
+    private var permisoCrearProducto: Boolean = true
+    private var permisoEditarProducto: Boolean = true
+    private var permisoEliminarProducto: Boolean = true
+    private var permisoAjustarStock: Boolean = true
+    private var permisoEliminarRegistroHoy: Boolean = true
     private lateinit var qrValidationHelper: QrPaymentValidationHelper
     private lateinit var otgScanner: OtgBarcodeScannerHelper
 
@@ -303,6 +310,22 @@ class MainActivity : AppCompatActivity() {
             val rvRegistro = findViewById<RecyclerView>(R.id.rvRegistro)
             rvRegistro.layoutManager = LinearLayoutManager(this)
             registroAdapter = RegistroAdapter(historialFiltrado) { registroAEliminar ->
+                if (!RegistroAdapter.esRegistroDeHoy(registroAEliminar.fechaHora)) {
+                    Toast.makeText(
+                        this,
+                        "🔒 Bloqueado: Solo el Administrador puede eliminar o modificar registros de días pasados.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@RegistroAdapter
+                }
+                if (!permisoEliminarRegistroHoy) {
+                    Toast.makeText(
+                        this,
+                        "🔒 El Administrador deshabilitó el permiso para eliminar registros.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@RegistroAdapter
+                }
                 registroAEliminar.eliminado = true
                 registroAEliminar.fechaEliminacion = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
                 registroAEliminar.eliminadoPor = PresenciaManager.obtenerNombreUsuario(this)
@@ -310,6 +333,20 @@ class MainActivity : AppCompatActivity() {
                 database.child("registros").child(registroAEliminar.idFirebase).removeValue()
             }
             rvRegistro.adapter = registroAdapter
+
+            database.child("config_pos").child("permisos_trabajadores")
+                .addValueEventListener(object : ValueEventListener {
+                    override fun onDataChange(snapshot: DataSnapshot) {
+                        if (snapshot.exists()) {
+                            permisoCrearProducto = snapshot.child("crear_producto").getValue(Boolean::class.java) ?: true
+                            permisoEditarProducto = snapshot.child("editar_producto").getValue(Boolean::class.java) ?: true
+                            permisoEliminarProducto = snapshot.child("eliminar_producto").getValue(Boolean::class.java) ?: true
+                            permisoAjustarStock = snapshot.child("ajustar_stock").getValue(Boolean::class.java) ?: true
+                            permisoEliminarRegistroHoy = snapshot.child("eliminar_registro_hoy").getValue(Boolean::class.java) ?: true
+                        }
+                    }
+                    override fun onCancelled(error: DatabaseError) {}
+                })
 
             // 4.2 Reservas
             configurarAdaptersReservas()
@@ -1732,8 +1769,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 tvHoraFin.text = sala.horaFinProgramada ?: "--:--"
             } else {
-                tvTiempoRestante.text = "Tiempo Continuo"
-                tvHoraFin.text = "Libre"
+                tvTiempoRestante.text = "Tiempo por asignar"
+                tvHoraFin.text = "Por asignar"
             }
 
             if (esMinicine && !sala.pelicula.isNullOrEmpty() && sala.pelicula != "N/A") {
@@ -1866,16 +1903,20 @@ class MainActivity : AppCompatActivity() {
         container.addView(tvSub)
 
         val btnNuevoProd = Button(this).apply {
-            text = "➕ Agregar Producto al Catálogo"
-            setBackgroundColor(Color.parseColor("#DEFF9A"))
-            setTextColor(Color.BLACK)
+            text = if (permisoCrearProducto) "➕ Agregar Producto al Catálogo" else "🔒 Agregar Producto (Sin Permiso)"
+            setBackgroundColor(if (permisoCrearProducto) Color.parseColor("#DEFF9A") else Color.parseColor("#2A2F42"))
+            setTextColor(if (permisoCrearProducto) Color.BLACK else Color.parseColor("#888888"))
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.setMargins(0, 0, 0, 12)
             layoutParams = lp
             setOnClickListener {
-                mostrarDialogoCrearEditarProductoEmpleado(null)
+                if (!permisoCrearProducto) {
+                    Toast.makeText(this@MainActivity, "🔒 El Administrador deshabilitó la creación de nuevos productos.", Toast.LENGTH_LONG).show()
+                } else {
+                    mostrarDialogoCrearEditarProductoEmpleado(null)
+                }
             }
         }
         container.addView(btnNuevoProd)
@@ -1916,7 +1957,11 @@ class MainActivity : AppCompatActivity() {
                         lp.setMargins(0, 0, 0, 8)
                         layoutParams = lp
                         setOnClickListener {
-                            mostrarDialogoCrearEditarProductoEmpleado(barcode, nombre, precio, stock, categoria, gramaje)
+                            if (!permisoEditarProducto && !permisoAjustarStock && !permisoEliminarProducto) {
+                                Toast.makeText(this@MainActivity, "🔒 Solo lectura: El Administrador restringió la edición de productos y stock.", Toast.LENGTH_LONG).show()
+                            } else {
+                                mostrarDialogoCrearEditarProductoEmpleado(barcode, nombre, precio, stock, categoria, gramaje)
+                            }
                         }
                     }
 
@@ -1993,10 +2038,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         val etGramaje = EditText(this).apply {
-            hint = "Gramaje o Volumen (ej. 500ml, 120g - Opcional)"
+            hint = "Gramaje / Unidad * (ej. 500ml, 120g o 'u')"
             setText(gramajeExistente)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#888888"))
+        }
+
+        val btnUnidadRapida = Button(this).apply {
+            text = "🏷️ Marcar como 'u' (Unidad sin número)"
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#24283B"))
+            setTextColor(Color.parseColor("#DEFF9A"))
+            setOnClickListener { etGramaje.setText("u") }
         }
 
         val etPrecio = EditText(this).apply {
@@ -2067,11 +2120,26 @@ class MainActivity : AppCompatActivity() {
         container.addView(etCodigo)
         container.addView(etNombre)
         container.addView(etGramaje)
+        container.addView(btnUnidadRapida)
         container.addView(etPrecio)
         container.addView(etStock)
         container.addView(llStockButtons)
         container.addView(tvCatLabel)
         container.addView(spinnerCategoria)
+
+        val puedeEditarDatos = if (codigoExistente == null) permisoCrearProducto else permisoEditarProducto
+        val puedeCambiarStock = if (codigoExistente == null) permisoCrearProducto else permisoAjustarStock
+
+        etCodigo.isEnabled = puedeEditarDatos
+        etNombre.isEnabled = puedeEditarDatos
+        etGramaje.isEnabled = puedeEditarDatos
+        btnUnidadRapida.isEnabled = puedeEditarDatos
+        etPrecio.isEnabled = puedeEditarDatos
+        spinnerCategoria.isEnabled = puedeEditarDatos
+        etStock.isEnabled = puedeCambiarStock
+        for (i in 0 until llStockButtons.childCount) {
+            llStockButtons.getChildAt(i).isEnabled = puedeCambiarStock
+        }
 
         val dialogBuilder = AlertDialog.Builder(this)
             .setTitle(if (codigoExistente == null) "➕ Nuevo Producto (Empleado)" else "✏️ Editar $nombreExistente")
@@ -2090,6 +2158,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 val cat = spinnerCategoria.selectedItem?.toString() ?: "Snack"
                 val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+
+                if (puedeEditarDatos && gramaje.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "⚠️ Obligatorio: Ingresa el gramaje (ej: 500ml, 120g) o 'u' para Unidad.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
 
                 if (code.isNotEmpty() && name.isNotEmpty()) {
                     // Validar duplicados de código y nombre en Firebase
@@ -2169,7 +2242,7 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
 
-        if (codigoExistente != null) {
+        if (codigoExistente != null && permisoEliminarProducto) {
             dialogBuilder.setNeutralButton("🗑️ Eliminar") { _, _ ->
                 database.child("productos_catalogo").child(codigoExistente).removeValue()
                 productAuditManager.registrarAuditoriaProducto(
@@ -2850,7 +2923,7 @@ class MainActivity : AppCompatActivity() {
 
                 AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, tiempoFin)
             } else {
-                sala.horaFinProgramada = "Libre"
+                sala.horaFinProgramada = "Tiempo por asignar"
                 sala.endTimeMillis = null
                 AlarmUtils.cancelarAlarmaSala(this, sala.id)
             }

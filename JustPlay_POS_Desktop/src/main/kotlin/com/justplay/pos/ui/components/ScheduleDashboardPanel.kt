@@ -1358,7 +1358,7 @@ private fun isRoomOccupiedInHourSlot(room: Room, hourInt: Int, isToday: Boolean)
             val cal = Calendar.getInstance().apply { timeInMillis = room.endTimeMillis }
             cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         }
-        !room.horaFinProgramada.isNullOrBlank() && room.horaFinProgramada != "Libre" -> {
+        !room.horaFinProgramada.isNullOrBlank() && room.horaFinProgramada != "Libre" && room.horaFinProgramada != "Tiempo por asignar" -> {
             parseTimeToMinutes(room.horaFinProgramada)
         }
         else -> null
@@ -1389,7 +1389,7 @@ private fun isRoomOccupiedInHourSlot(room: Room, hourInt: Int, isToday: Boolean)
         return overlap > 2
     }
 
-    if (room.horaFinProgramada == "Libre") {
+    if (room.horaFinProgramada == "Libre" || room.horaFinProgramada == "Tiempo por asignar") {
         val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         return hourInt == currentHour
     }

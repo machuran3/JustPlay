@@ -159,6 +159,12 @@ class PosViewModel(
                 }
             }
 
+            scope.launch {
+                securityService.workerPermissionsFlow.collect { perms ->
+                    _uiState.update { it.copy(workerPermissions = perms) }
+                }
+            }
+
             // Iniciar Heartbeat automático
             securityService.startHeartbeat()
         }
@@ -1064,6 +1070,15 @@ class PosViewModel(
     }
 
     fun openProductManager(productForEdit: Product? = null) {
+        val perms = _uiState.value.workerPermissions
+        if (productForEdit == null && !perms.crearProducto) {
+            _uiState.update { it.copy(scanErrorMessage = "🔒 El Administrador deshabilitó la creación de nuevos productos.") }
+            return
+        }
+        if (productForEdit != null && !perms.editarProducto && !perms.ajustarStock && !perms.eliminarProducto) {
+            _uiState.update { it.copy(scanErrorMessage = "🔒 El Administrador restringió la edición de productos y stock.") }
+            return
+        }
         _uiState.update {
             it.copy(
                 isProductManagerOpen = true,
@@ -1082,6 +1097,10 @@ class PosViewModel(
     }
 
     fun saveProduct(product: Product, oldBarcode: String? = null) {
+        val perms = _uiState.value.workerPermissions
+        val isNew = _uiState.value.selectedProductForEdit == null
+        if (isNew && !perms.crearProducto) return
+        if (!isNew && !perms.editarProducto && !perms.ajustarStock) return
         scope.launch {
             productCatalogService.saveOrUpdateProduct(product, oldBarcode)
             closeProductManager()
@@ -1089,6 +1108,7 @@ class PosViewModel(
     }
 
     fun deleteProduct(barcode: String) {
+        if (!_uiState.value.workerPermissions.eliminarProducto) return
         scope.launch {
             productCatalogService.deleteProduct(barcode)
             closeProductManager()

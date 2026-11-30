@@ -258,6 +258,78 @@ class PosManagementManager(
             .show()
     }
 
+    fun mostrarDialogoPermisosTrabajadores() {
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(44, 24, 44, 16)
+        }
+
+        val tvDesc = TextView(context).apply {
+            text = "Controla en tiempo real qué acciones sobre productos y registros tienen permitidas los trabajadores (Celular Empleado y PC Desktop):"
+            setTextColor(Color.parseColor("#B0BEC5"))
+            textSize = 12f
+            setPadding(0, 0, 0, 16)
+        }
+        container.addView(tvDesc)
+
+        fun crearCheckPermiso(titulo: String, subtitulo: String, defaultVal: Boolean): android.widget.CheckBox {
+            return android.widget.CheckBox(context).apply {
+                text = "$titulo\n$subtitulo"
+                isChecked = defaultVal
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setPadding(8, 12, 8, 12)
+            }
+        }
+
+        val cbCrear = crearCheckPermiso("➕ Crear / Agregar Productos", "Permite registrar nuevos ítems al catálogo", true)
+        val cbEditar = crearCheckPermiso("✏️ Editar Productos y Precios", "Permite cambiar nombre, precio, gramaje o categoría", true)
+        val cbStock = crearCheckPermiso("📦 Aumentar / Ajustar Stock", "Permite sumar o modificar existencias de productos", true)
+        val cbEliminarProd = crearCheckPermiso("🗑️ Eliminar Productos", "Permite borrar productos del catálogo", true)
+        val cbEliminarRegHoy = crearCheckPermiso("🧾 Eliminar Registros de HOY", "Permite anular ventas/registros del día actual (días pasados SIEMPRE bloqueados)", true)
+
+        container.addView(cbCrear)
+        container.addView(cbEditar)
+        container.addView(cbStock)
+        container.addView(cbEliminarProd)
+        container.addView(cbEliminarRegHoy)
+
+        database.child("config_pos").child("permisos_trabajadores").get().addOnSuccessListener { snap ->
+            if (snap.exists()) {
+                cbCrear.isChecked = snap.child("crear_producto").getValue(Boolean::class.java) ?: true
+                cbEditar.isChecked = snap.child("editar_producto").getValue(Boolean::class.java) ?: true
+                cbStock.isChecked = snap.child("ajustar_stock").getValue(Boolean::class.java) ?: true
+                cbEliminarProd.isChecked = snap.child("eliminar_producto").getValue(Boolean::class.java) ?: true
+                cbEliminarRegHoy.isChecked = snap.child("eliminar_registro_hoy").getValue(Boolean::class.java) ?: true
+            }
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle("🛡️ Permisos de Trabajadores")
+            .setView(container)
+            .setPositiveButton("Guardar Permisos") { _, _ ->
+                val fecha = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
+                val permisosMap = mapOf<String, Any>(
+                    "crear_producto" to cbCrear.isChecked,
+                    "editar_producto" to cbEditar.isChecked,
+                    "ajustar_stock" to cbStock.isChecked,
+                    "eliminar_producto" to cbEliminarProd.isChecked,
+                    "eliminar_registro_hoy" to cbEliminarRegHoy.isChecked,
+                    "actualizado_en" to fecha,
+                    "actualizado_por" to "Admin (${DeviceInfoProvider.getDeviceModel()})"
+                )
+                database.child("config_pos").child("permisos_trabajadores").updateChildren(permisosMap)
+                    .addOnSuccessListener {
+                        Toast.makeText(context, "✅ Permisos de trabajadores actualizados en tiempo real", Toast.LENGTH_SHORT).show()
+                    }
+                    .addOnFailureListener {
+                        Toast.makeText(context, "❌ Error al guardar permisos: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun desvincularTerminal(terminal: TerminalPos) {
         AlertDialog.Builder(context)
             .setTitle("🔌 Desvincular ${terminal.nombre}")
@@ -504,10 +576,18 @@ class PosManagementManager(
         }
 
         val etGramaje = EditText(context).apply {
-            hint = "Gramaje o Volumen (ej. 500ml, 120g - Opcional)"
+            hint = "Gramaje / Unidad * (ej. 500ml, 120g o 'u')"
             setText(gramajeExistente)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#888888"))
+        }
+
+        val btnUnidadRapida = Button(context).apply {
+            text = "🏷️ Marcar como 'u' (Unidad sin número)"
+            textSize = 11f
+            setBackgroundColor(Color.parseColor("#24283B"))
+            setTextColor(Color.parseColor("#DEFF9A"))
+            setOnClickListener { etGramaje.setText("u") }
         }
 
         val etPrecio = EditText(context).apply {
@@ -586,6 +666,7 @@ class PosManagementManager(
         container.addView(etCodigo)
         container.addView(etNombre)
         container.addView(etGramaje)
+        container.addView(btnUnidadRapida)
         container.addView(etPrecio)
         container.addView(etCosto)
         container.addView(etStock)
@@ -611,6 +692,12 @@ class PosManagementManager(
                 }
                 val cat = spinnerCategoria.selectedItem?.toString() ?: "Snack"
                 val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+
+                // Validación estricta de gramaje/unidad obligatorio
+                if (gramaje.isEmpty()) {
+                    Toast.makeText(context, "⚠️ Obligatorio: Ingresa el gramaje (ej: 500ml, 120g) o 'u' para Unidad.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
 
                 // Validación estricta de regla de negocio: Precio Venta > Costo Compra
                 if (price <= cost) {

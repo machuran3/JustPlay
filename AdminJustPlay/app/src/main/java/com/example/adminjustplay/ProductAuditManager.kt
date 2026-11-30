@@ -95,6 +95,21 @@ class ProductAuditManager(
         val llContenedor = dialogView.findViewById<LinearLayout>(R.id.llDialogAuditContenedor)
         val tvEstado = dialogView.findViewById<TextView>(R.id.tvDialogAuditEstado)
 
+        // Ocultar checkboxes de salas/cines/autitos/dance (este diálogo es SOLO de productos)
+        dialogView.findViewById<View>(R.id.cbAuditCine)?.visibility = View.GONE
+        dialogView.findViewById<View>(R.id.cbAuditAutitos)?.visibility = View.GONE
+        dialogView.findViewById<View>(R.id.cbAuditDance)?.visibility = View.GONE
+
+        val btnFiltroFecha = dialogView.findViewById<android.widget.Button>(R.id.btnAuditFiltroFecha)
+        val btnLimpiarFecha = dialogView.findViewById<android.widget.Button>(R.id.btnAuditLimpiarFecha)
+        val btnHoraInicio = dialogView.findViewById<android.widget.Button>(R.id.btnAuditHoraInicio)
+        val btnHoraFin = dialogView.findViewById<android.widget.Button>(R.id.btnAuditHoraFin)
+        val btnLimpiarHoras = dialogView.findViewById<android.widget.Button>(R.id.btnAuditLimpiarHoras)
+
+        var fechaFiltro: String? = null
+        var horaInicio: String? = null
+        var horaFin: String? = null
+
         tvTitulo.text = "📦 Auditoría de Catálogo & Precios"
         tvSub.text = "Registro forense de quién (Empleado / Admin) creó, modificó precios, ajustó stock o eliminó productos."
 
@@ -175,24 +190,85 @@ class ProductAuditManager(
             }
         }
 
+        fun extraerFechaNorm(fh: String): String {
+            val parte = fh.trim().substringBefore(" ").replace("-", "/")
+            val p = parte.split("/")
+            return if (p.size == 3 && p[0].length == 4) {
+                "${p[2].padStart(2, '0')}/${p[1].padStart(2, '0')}/${p[0]}"
+            } else if (p.size == 3) {
+                "${p[0].padStart(2, '0')}/${p[1].padStart(2, '0')}/${p[2]}"
+            } else parte
+        }
+
+        fun extraerHoraNorm(fh: String): String? {
+            val m = Regex("""(\d{1,2}):(\d{2})""").find(fh) ?: return null
+            return "${m.groupValues[1].padStart(2, '0')}:${m.groupValues[2]}"
+        }
+
+        fun aplicarFiltrosYRenderizar() {
+            val q = etBuscar.text?.toString()?.trim()?.lowercase() ?: ""
+            val filtrados = todosLosItems.filter { ev ->
+                val okFecha = fechaFiltro.isNullOrEmpty() || extraerFechaNorm(ev.fechaHora) == fechaFiltro
+                val okHora = if (horaInicio == null && horaFin == null) {
+                    true
+                } else {
+                    val h = extraerHoraNorm(ev.fechaHora)
+                    h != null && (horaInicio == null || h >= horaInicio!!) && (horaFin == null || h <= horaFin!!)
+                }
+                val okQuery = q.isEmpty() ||
+                    ev.nombreProducto.lowercase().contains(q) ||
+                    ev.codigoBarras.lowercase().contains(q) ||
+                    ev.usuarioNombre.lowercase().contains(q) ||
+                    ev.tipoOperacion.lowercase().contains(q) ||
+                    ev.categoria.lowercase().contains(q) ||
+                    ev.fechaHora.lowercase().contains(q) ||
+                    ev.detalles.lowercase().contains(q)
+                okFecha && okHora && okQuery
+            }
+            renderizarEventos(filtrados)
+        }
+
+        btnFiltroFecha?.setOnClickListener {
+            val cal = java.util.Calendar.getInstance()
+            android.app.DatePickerDialog(context, { _, year, month, day ->
+                fechaFiltro = String.format("%02d/%02d/%d", day, month + 1, year)
+                btnFiltroFecha.text = "📅 $fechaFiltro"
+                aplicarFiltrosYRenderizar()
+            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
+        btnLimpiarFecha?.setOnClickListener {
+            fechaFiltro = null
+            btnFiltroFecha?.text = "📅 Fecha: Todas"
+            aplicarFiltrosYRenderizar()
+        }
+        btnHoraInicio?.setOnClickListener {
+            val cal = java.util.Calendar.getInstance()
+            android.app.TimePickerDialog(context, { _, hourOfDay, minute ->
+                horaInicio = String.format("%02d:%02d", hourOfDay, minute)
+                btnHoraInicio.text = "⏰ Desde: $horaInicio"
+                aplicarFiltrosYRenderizar()
+            }, cal.get(java.util.Calendar.HOUR_OF_DAY), 0, true).show()
+        }
+        btnHoraFin?.setOnClickListener {
+            val cal = java.util.Calendar.getInstance()
+            android.app.TimePickerDialog(context, { _, hourOfDay, minute ->
+                horaFin = String.format("%02d:%02d", hourOfDay, minute)
+                btnHoraFin.text = "⏰ Hasta: $horaFin"
+                aplicarFiltrosYRenderizar()
+            }, cal.get(java.util.Calendar.HOUR_OF_DAY), 59, true).show()
+        }
+        btnLimpiarHoras?.setOnClickListener {
+            horaInicio = null
+            horaFin = null
+            btnHoraInicio?.text = "⏰ Desde: Inicio"
+            btnHoraFin?.text = "⏰ Hasta: Fin"
+            aplicarFiltrosYRenderizar()
+        }
+
         etBuscar.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val q = s?.toString()?.trim()?.lowercase() ?: ""
-                if (q.isEmpty()) {
-                    renderizarEventos(todosLosItems)
-                } else {
-                    val filtrados = todosLosItems.filter {
-                        it.nombreProducto.lowercase().contains(q) ||
-                                it.codigoBarras.lowercase().contains(q) ||
-                                it.usuarioNombre.lowercase().contains(q) ||
-                                it.tipoOperacion.lowercase().contains(q) ||
-                                it.categoria.lowercase().contains(q) ||
-                                it.fechaHora.lowercase().contains(q) ||
-                                it.detalles.lowercase().contains(q)
-                    }
-                    renderizarEventos(filtrados)
-                }
+                aplicarFiltrosYRenderizar()
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
@@ -228,22 +304,7 @@ class ProductAuditManager(
                 }
 
                 todosLosItems.sortByDescending { it.timestamp }
-
-                val q = etBuscar.text?.toString()?.trim()?.lowercase() ?: ""
-                if (q.isEmpty()) {
-                    renderizarEventos(todosLosItems)
-                } else {
-                    val filtrados = todosLosItems.filter {
-                        it.nombreProducto.lowercase().contains(q) ||
-                                it.codigoBarras.lowercase().contains(q) ||
-                                it.usuarioNombre.lowercase().contains(q) ||
-                                it.tipoOperacion.lowercase().contains(q) ||
-                                it.categoria.lowercase().contains(q) ||
-                                it.fechaHora.lowercase().contains(q) ||
-                                it.detalles.lowercase().contains(q)
-                    }
-                    renderizarEventos(filtrados)
-                }
+                aplicarFiltrosYRenderizar()
             }
 
             override fun onCancelled(error: DatabaseError) {

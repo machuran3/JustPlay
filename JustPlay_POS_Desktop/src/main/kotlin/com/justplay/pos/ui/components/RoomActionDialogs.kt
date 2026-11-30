@@ -524,7 +524,9 @@ fun RoomDetailDialog(
                                 // Fila 1 de Atajos de Duración
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     val row1 = if (isMinicine) {
-                                        listOf(60 to "1 hora", 90 to "1h 30m", 120 to "2h (40 Bs)")
+                                        val p2h = com.justplay.pos.core.utils.MinicineTarifaCalculator.calcular(120)
+                                        val p2hTxt = if (p2h % 1.0 == 0.0) p2h.toInt().toString() else p2h.toString()
+                                        listOf(60 to "1 hora", 90 to "1h 30m", 120 to "2h ($p2hTxt Bs)")
                                     } else {
                                         listOf(30 to "30 min", 60 to "1h (Base)", 90 to "1h 30 min")
                                     }
@@ -571,7 +573,11 @@ fun RoomDetailDialog(
                                 // Fila 2 de Atajos de Duración
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     val row2 = if (isMinicine) {
-                                        listOf(180 to "3h (70 Bs)", 240 to "4h (100 Bs)", 0 to "Por asignar")
+                                        val p3h = com.justplay.pos.core.utils.MinicineTarifaCalculator.calcular(180)
+                                        val p4h = com.justplay.pos.core.utils.MinicineTarifaCalculator.calcular(240)
+                                        val p3hTxt = if (p3h % 1.0 == 0.0) p3h.toInt().toString() else p3h.toString()
+                                        val p4hTxt = if (p4h % 1.0 == 0.0) p4h.toInt().toString() else p4h.toString()
+                                        listOf(180 to "3h ($p3hTxt Bs)", 240 to "4h ($p4hTxt Bs)", 0 to "Por asignar")
                                     } else {
                                         listOf(120 to "2 horas", 0 to "Tiempo por asignar")
                                     }

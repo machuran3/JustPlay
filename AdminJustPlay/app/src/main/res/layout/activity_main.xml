@@ -718,7 +718,8 @@
                                 android:text="🛒 Ventas Mostrador"
                                 android:textColor="#00E676"
                                 android:textSize="12sp"
-                                android:checked="true"
+                                android:checked="false"
+                                android:visibility="gone"
                                 android:layout_marginStart="8dp"/>
 
                             <CheckBox

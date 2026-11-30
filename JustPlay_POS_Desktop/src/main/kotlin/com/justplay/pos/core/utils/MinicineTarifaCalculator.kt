@@ -32,26 +32,26 @@ object MinicineTarifaCalculator {
     fun calcular(minutos: Int): Double {
         val base = com.justplay.pos.core.models.BasePriceConfig.precioMinicine
         if (minutos <= 0) return base
-        if (minutos <= 120) return base
-        if (minutos <= 125) return base + 5.0
-        if (minutos <= 135) return base + 10.0
-        if (minutos <= 150) return base + 15.0
-        if (minutos <= 165) return base + 20.0
-        if (minutos <= 180) return base + 30.0
-        if (minutos <= 195) return base + 35.0
-        if (minutos <= 210) return base + 45.0
-        if (minutos <= 225) return base + 50.0
-        if (minutos <= 240) return base + 60.0
+        if (minutos < 125) return base
+        if (minutos < 135) return base + 5.0
+        if (minutos < 150) return base + 10.0
+        if (minutos < 165) return base + 15.0
+        if (minutos < 180) return base + 20.0
+        if (minutos < 195) return base + 30.0
+        if (minutos < 210) return base + 35.0
+        if (minutos < 225) return base + 45.0
+        if (minutos < 240) return base + 50.0
+        if (minutos < 245) return base + 60.0
 
         val extraMin = minutos - 240
         val horasCompletas = extraMin / 60
         val remMin = extraMin % 60
         val costoRem = when {
-            remMin == 0 -> 0.0
-            remMin <= 15 -> 5.0
-            remMin <= 30 -> 15.0
-            remMin <= 45 -> 20.0
-            else -> 30.0
+            remMin < 5 -> 0.0
+            remMin < 15 -> 5.0
+            remMin < 30 -> 10.0
+            remMin < 45 -> 15.0
+            else -> 20.0
         }
         return base + 60.0 + (horasCompletas * 30.0) + costoRem
     }

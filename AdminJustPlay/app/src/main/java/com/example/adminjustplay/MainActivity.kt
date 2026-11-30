@@ -319,6 +319,7 @@ class MainActivity : AppCompatActivity() {
             solicitarPermisoNotificaciones()
 
             fechaFiltroSeleccionada = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
+            auditFiltroFecha = fechaFiltroSeleccionada
             horaInicioFiltro = null
             horaFinFiltro = null
 
@@ -534,6 +535,7 @@ class MainActivity : AppCompatActivity() {
 
             val btnAuditoriaFiltroFecha = findViewById<Button>(R.id.btnAuditoriaFiltroFecha)
             val btnAuditoriaLimpiarFecha = findViewById<Button>(R.id.btnAuditoriaLimpiarFecha)
+            btnAuditoriaFiltroFecha?.text = if (!auditFiltroFecha.isNullOrEmpty()) "📅 Hoy ($auditFiltroFecha)" else "📅 Fecha: Todas"
 
             btnAuditoriaFiltroFecha?.setOnClickListener {
                 val cal = Calendar.getInstance()
@@ -694,10 +696,9 @@ class MainActivity : AppCompatActivity() {
             btnMenuHamburguesa.setOnClickListener { drawerLayout.openDrawer(GravityCompat.START) }
 
             val navigationView = findViewById<NavigationView>(R.id.navigationView)
-            navigationView.menu.add(0, 1, 0, "Just Play (Tablero)").setIcon(android.R.drawable.ic_menu_sort_by_size)
+            // Ocultamos "Just Play (Tablero)" y "Reservas" en Admin por ser pantallas técnicas operativas
             navigationView.menu.add(0, 2, 1, "Registro").setIcon(android.R.drawable.ic_menu_recent_history)
             navigationView.menu.add(0, 3, 2, "Auditoría").setIcon(android.R.drawable.ic_menu_info_details)
-            navigationView.menu.add(0, 4, 3, "Reservas").setIcon(android.R.drawable.ic_menu_today)
             navigationView.menu.add(0, 5, 4, "Clientes Vetados").setIcon(android.R.drawable.ic_menu_close_clear_cancel)
             navigationView.menu.add(0, 6, 5, "👥 Usuarios en Línea").setIcon(android.R.drawable.ic_menu_myplaces)
             navigationView.menu.add(0, 7, 6, "🏗️ Aumentar / Gestionar Salas").setIcon(android.R.drawable.ic_input_add)
@@ -760,6 +761,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             handlerRelojes.post(runnableRelojes)
+
+            // Iniciar directamente en Registro de Sesiones (Tablero oculto)
+            navegarAPantalla("Registro")
+            fabMain.visibility = View.GONE
 
             // 6. INICIAR COMUNICACIÓN CLOUD (SOLO CUANDO TODA LA UI Y ADAPTERS ESTÁN VIVOS)
             actualizarContadorOcupacion()
@@ -3686,72 +3691,8 @@ class MainActivity : AppCompatActivity() {
             val eventos = ArrayList<AuditoriaEvento>()
 
             if (modoActual == "PRODUCTO") {
-                // SECCIÓN 1: AUDITORÍA DE PRODUCTO (Stock, Creaciones, Ediciones, Precios, Eliminaciones y SOLO ventas de mostrador de productos)
+                // SECCIÓN 1: AUDITORÍA DE PRODUCTO (SOLO Stock, Creaciones, Ediciones, Precios y Eliminaciones - SIN VENTAS)
                 eventos.addAll(eventosProdSnapshot)
-
-                for (reg in historialSnapshot) {
-                    val tipoLower = reg.tipo.trim().lowercase()
-                    val nombreLower = reg.nombreElemento.trim().lowercase()
-                    val pedidosLower = reg.pedidos.trim().lowercase()
-
-                    val esEgreso = tipoLower.contains("egreso") || tipoLower.contains("gasto") ||
-                                   nombreLower.contains("egreso") || nombreLower.contains("gasto") ||
-                                   pedidosLower.contains("egreso")
-
-                    val esProductoMostrador = !esEgreso && (
-                        tipoLower.contains("consumo") || tipoLower.contains("mostrador") ||
-                        tipoLower.contains("venta directa") || tipoLower.contains("producto") ||
-                        tipoLower.contains("snack") || tipoLower.contains("bebida") ||
-                        tipoLower.contains("golosina") ||
-                        nombreLower.startsWith("consumo") || nombreLower.startsWith("venta")
-                    )
-
-                    // Excluir totalmente tickets de cine, autitos, volantes, just dance y salas
-                    if (!esProductoMostrador && !esEgreso) continue
-
-                    val tipoEv = when {
-                        reg.eliminado -> TipoAuditoriaEvento.ELIMINACION
-                        esEgreso -> TipoAuditoriaEvento.EGRESO
-                        else -> TipoAuditoriaEvento.VENTA
-                    }
-                    val badge = when (tipoEv) {
-                        TipoAuditoriaEvento.ELIMINACION -> "🗑️ VENTA ANULADA"
-                        TipoAuditoriaEvento.EGRESO -> "💸 EGRESO PRODUCTO"
-                        TipoAuditoriaEvento.VENTA -> "🛒 VENTA PRODUCTOS"
-                        else -> "🛒 MOVIMIENTO"
-                    }
-                    val userResponsable = if (reg.eliminado) {
-                        if (!reg.eliminadoPor.isNullOrBlank()) reg.eliminadoPor!! else (reg.creadoPor ?: "Personal")
-                    } else {
-                        if (!reg.creadoPor.isNullOrBlank()) reg.creadoPor!! else "Personal"
-                    }
-                    val fHora = if (reg.eliminado && !reg.fechaEliminacion.isNullOrBlank()) reg.fechaEliminacion!! else reg.fechaHora
-                    val det = when {
-                        reg.eliminado -> "Venta anulada. ${if (!reg.motivoEliminacion.isNullOrBlank()) "Motivo: ${reg.motivoEliminacion}" else ""}"
-                        tipoEv == TipoAuditoriaEvento.EGRESO -> "Egreso registrado: ${reg.cliente}"
-                        else -> reg.pedidos.ifEmpty { "Venta mostrador de productos" }
-                    }
-                    eventos.add(
-                        AuditoriaEvento(
-                            id = reg.idFirebase,
-                            tipo = tipoEv,
-                            categoria = if (tipoEv == TipoAuditoriaEvento.VENTA) "ventas" else if (tipoEv == TipoAuditoriaEvento.ELIMINACION) "altas_bajas" else "stock",
-                            tituloBadge = badge,
-                            usuarioNombre = userResponsable,
-                            usuarioRol = if (reg.eliminado) "Anulación" else "Venta",
-                            dispositivo = "",
-                            fechaHora = fHora,
-                            timestamp = reg.timestamp,
-                            elemento = "🍿 ${reg.pedidos.ifEmpty { reg.nombreElemento }}",
-                            cliente = reg.cliente,
-                            celular = reg.celular,
-                            monto = reg.totalCobrado,
-                            metodoPago = reg.metodoPago,
-                            comprobanteUri = reg.comprobanteUri,
-                            detalles = det
-                        )
-                    )
-                }
             } else {
                 // SECCIÓN 1: AUDITORÍA DE ACTIVIDADES (Salas, Volantes, Just Dance, Secciones agregadas, Ventas de Productos)
                 eventos.addAll(eventosSalasSnapshot)
@@ -3953,7 +3894,7 @@ class MainActivity : AppCompatActivity() {
 
                 val tvDesglose = findViewById<TextView>(R.id.tvAuditoriaDesglose)
                 tvDesglose?.text = if (modoActual == "PRODUCTO") {
-                    "💲 $count1 Precios | 📦 $count3 Stock/Edición | ✨ Alta/Modif | 🗑️ $countBorrados Eliminados"
+                    "💲 $count1 Precios | 📦 $count3 Stock / Altas | 🗑️ $countBorrados Eliminados"
                 } else {
                     "🛒 $count1 Ventas | 🎬 $count2 Salas/Vol. | ✏️ $count3 Ediciones | 🗑️ $countBorrados Eliminados"
                 }

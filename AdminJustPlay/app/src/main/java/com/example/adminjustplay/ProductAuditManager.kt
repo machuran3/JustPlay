@@ -106,9 +106,10 @@ class ProductAuditManager(
         val btnHoraFin = dialogView.findViewById<android.widget.Button>(R.id.btnAuditHoraFin)
         val btnLimpiarHoras = dialogView.findViewById<android.widget.Button>(R.id.btnAuditLimpiarHoras)
 
-        var fechaFiltro: String? = null
+        var fechaFiltro: String? = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
         var horaInicio: String? = null
         var horaFin: String? = null
+        btnFiltroFecha?.text = "📅 Hoy ($fechaFiltro)"
 
         tvTitulo.text = "📦 Auditoría de Catálogo & Precios"
         tvSub.text = "Registro forense de quién (Empleado / Admin) creó, modificó precios, ajustó stock o eliminó productos."

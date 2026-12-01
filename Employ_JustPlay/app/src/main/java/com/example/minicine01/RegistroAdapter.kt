@@ -146,10 +146,10 @@ class RegistroAdapter(
         }
 
         if (!esDeHoy) {
-            holder.btnEliminarRegistro.text = "🔒 Pasado"
+            holder.btnEliminarRegistro.text = "🔒"
             holder.btnEliminarRegistro.setTextColor(Color.parseColor("#78829C"))
         } else {
-            holder.btnEliminarRegistro.text = "🗑️ Eliminar"
+            holder.btnEliminarRegistro.text = "🗑️"
             holder.btnEliminarRegistro.setTextColor(Color.parseColor("#FF5252"))
         }
 

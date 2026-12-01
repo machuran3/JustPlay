@@ -59,7 +59,12 @@ class SalasAdapter(
                 holder.tvEstadoSala.text = "Ocupada"
                 holder.tvEstadoSala.setTextColor(Color.parseColor("#FF5252"))
                 holder.tvHoraFin.visibility = View.VISIBLE
-                holder.tvHoraFin.text = "Termina: ${salaActual.horaFinProgramada ?: "--:--"}"
+                val horaFin = salaActual.horaFinProgramada?.trim()
+                if (horaFin.isNullOrEmpty() || horaFin.equals("Libre", ignoreCase = true) || horaFin.contains("asignar", ignoreCase = true)) {
+                    holder.tvHoraFin.text = "Tiempo por asignar"
+                } else {
+                    holder.tvHoraFin.text = "Termina: $horaFin"
+                }
 
                 if (salaActual.endTimeMillis != null) {
                     val tiempoFaltanteReal = salaActual.endTimeMillis!! - System.currentTimeMillis()

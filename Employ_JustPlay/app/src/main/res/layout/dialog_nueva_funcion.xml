@@ -69,11 +69,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:hint="Tiempo (Por asignar o ej: 1:20)"
+                    android:hint="Tiempo por asignar"
                     android:textColor="#FFFFFF"
                     android:textColorHint="#A0A0A0"
                     android:backgroundTint="#DEFF9A"
-                    android:inputType="text"
+                    android:inputType="time"
+                    android:digits="0123456789:"
                     android:layout_marginEnd="4dp"/>
 
                 <com.google.android.material.textfield.TextInputEditText

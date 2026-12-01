@@ -2632,7 +2632,7 @@ class MainActivity : AppCompatActivity() {
             val sugerido = sala.getPrecioBaseSugerido()
             val precioBase = if (sugerido % 1.0 == 0.0) sugerido.toInt().toString() else sugerido.toString()
             if (esMinicine) {
-                etTiempo.setText("Por asignar")
+                etTiempo.setText("")
             }
             etPrecioSala.setText(precioBase)
             sala.precioCobrado = sugerido
@@ -2663,7 +2663,7 @@ class MainActivity : AppCompatActivity() {
         if (reservaPrevia != null) {
             etCliente.setText(reservaPrevia.nombre)
             etCelular.setText(reservaPrevia.celular)
-            etTiempo.setText(if (esMinicine) "Por asignar" else reservaPrevia.duracion)
+            etTiempo.setText(if (esMinicine) "" else reservaPrevia.duracion)
             when {
                 reservaPrevia.metodoPagoAdelanto.startsWith("Mixto", ignoreCase = true) -> {
                     rbPagoMixto?.isChecked = true

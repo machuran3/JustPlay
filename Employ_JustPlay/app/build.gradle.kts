@@ -12,8 +12,8 @@ android {
         applicationId = "com.example.minicine01"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.1.6"
+        versionCode = 17
+        versionName = "1.1.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

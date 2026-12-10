@@ -15,8 +15,7 @@ data class UsuarioPresencia(
     var pin: String = "0001",
     var tiempoLimiteMillis: Long = 0L, // 0 = Indefinido
     var tipoTiempoAcceso: String = "Indefinido", // "1 Hora", "2 Horas", "8 Horas (Turno)", "1 Día", "Indefinido"
-    var fechaFinAccesoTexto: String = "Sin límite",
-    var puede_inventario: Boolean? = null
+    var fechaFinAccesoTexto: String = "Sin límite"
 ) {
     fun estaExpirado(): Boolean {
         return tiempoLimiteMillis > 0L && System.currentTimeMillis() > tiempoLimiteMillis

@@ -18,6 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
 import com.justplay.pos.services.AutoUpdaterService
+import com.justplay.pos.ui.state.WorkerPermissions
 
 data class DeviceIdentity(
     val deviceId: String,
@@ -64,8 +65,10 @@ class DeviceSecurityService(
     private val _minRequiredVersionFlow = MutableStateFlow("1.0.0")
     val minRequiredVersionFlow: StateFlow<String> = _minRequiredVersionFlow.asStateFlow()
 
-    private val _workerPermissionsFlow = MutableStateFlow(com.justplay.pos.ui.state.WorkerPermissions())
-    val workerPermissionsFlow: StateFlow<com.justplay.pos.ui.state.WorkerPermissions> = _workerPermissionsFlow.asStateFlow()
+    private val _workerPermissionsFlow = MutableStateFlow(
+        WorkerPermissions(crearProducto = false, editarProducto = false, eliminarProducto = false, ajustarStock = false)
+    )
+    val workerPermissionsFlow: StateFlow<WorkerPermissions> = _workerPermissionsFlow.asStateFlow()
 
     private var heartbeatJob: Job? = null
 
@@ -226,6 +229,7 @@ class DeviceSecurityService(
 
             var posHabilitadoGlobal = true
             var permitirTodasLasPc = true
+            var permisosGlobales = WorkerPermissions()
 
             client.newCall(globalReq).execute().use { gResp ->
                 if (gResp.isSuccessful) {
@@ -240,7 +244,7 @@ class DeviceSecurityService(
                         @Suppress("UNCHECKED_CAST")
                         val permsMap = configMap["permisos_trabajadores"] as? Map<String, Any?>
                         if (permsMap != null) {
-                            _workerPermissionsFlow.value = com.justplay.pos.ui.state.WorkerPermissions(
+                            permisosGlobales = WorkerPermissions(
                                 crearProducto = permsMap["crear_producto"] as? Boolean ?: true,
                                 editarProducto = permsMap["editar_producto"] as? Boolean ?: true,
                                 eliminarProducto = permsMap["eliminar_producto"] as? Boolean ?: true,
@@ -281,7 +285,16 @@ class DeviceSecurityService(
                             auth && ventasHabilitadas && estado != "DESVINCULADO"
                         }
 
-                        if (!isPermitted || (remoteToken.isNotBlank() && remoteToken != identity.sessionToken)) {
+                        val accesoValido = isPermitted && (remoteToken.isBlank() || remoteToken == identity.sessionToken)
+                        val inventario = accesoValido && data["inventarioHabilitado"] == true
+                        _workerPermissionsFlow.value = permisosGlobales.copy(
+                            crearProducto = inventario && permisosGlobales.crearProducto,
+                            editarProducto = inventario && permisosGlobales.editarProducto,
+                            eliminarProducto = inventario && permisosGlobales.eliminarProducto,
+                            ajustarStock = inventario && permisosGlobales.ajustarStock
+                        )
+
+                        if (!accesoValido) {
                             _isDeviceRevokedFlow.value = true
                             identity.isAuthorized = false
                             saveIdentity(identity)
@@ -293,6 +306,10 @@ class DeviceSecurityService(
                                 saveIdentity(identity)
                             }
                         }
+                    } else {
+                        _workerPermissionsFlow.value = permisosGlobales.copy(
+                            crearProducto = false, editarProducto = false, eliminarProducto = false, ajustarStock = false
+                        )
                     }
                 }
             }

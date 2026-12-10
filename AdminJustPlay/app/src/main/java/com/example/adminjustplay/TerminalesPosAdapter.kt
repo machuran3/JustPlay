@@ -18,7 +18,8 @@ class TerminalesPosAdapter(
     var permitirTodasLasPc: Boolean = true,
     private val onRenombrar: (TerminalPos) -> Unit,
     private val onToggleAutorizar: (TerminalPos) -> Unit,
-    private val onToggleVentasHabilitadas: (TerminalPos, Boolean) -> Unit
+    private val onToggleVentasHabilitadas: (TerminalPos, Boolean) -> Unit,
+    private val onToggleInventario: (TerminalPos, Boolean) -> Unit
 ) : RecyclerView.Adapter<TerminalesPosAdapter.TerminalViewHolder>() {
 
     class TerminalViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -32,6 +33,7 @@ class TerminalesPosAdapter(
         val tvUltimoHeartbeat: TextView = view.findViewById(R.id.tvUltimoHeartbeat)
         val tvPermisoVentasLabel: TextView = view.findViewById(R.id.tvPermisoVentasLabel)
         val switchPermitirVentasPc: androidx.appcompat.widget.SwitchCompat = view.findViewById(R.id.switchPermitirVentasPc)
+        val switchInventario: androidx.appcompat.widget.SwitchCompat = view.findViewById(R.id.switchInventarioTerminal)
         val btnRenombrarTerminal: Button = view.findViewById(R.id.btnRenombrarTerminal)
         val btnToggleAutorizarTerminal: Button = view.findViewById(R.id.btnToggleAutorizarTerminal)
     }
@@ -110,6 +112,13 @@ class TerminalesPosAdapter(
             holder.switchPermitirVentasPc.setOnCheckedChangeListener { _, isChecked ->
                 onToggleVentasHabilitadas(terminal, isChecked)
             }
+        }
+
+        holder.switchInventario.setOnCheckedChangeListener(null)
+        holder.switchInventario.isChecked = terminal.inventarioHabilitado
+        holder.switchInventario.isEnabled = terminal.autorizado
+        holder.switchInventario.setOnCheckedChangeListener { _, enabled ->
+            onToggleInventario(terminal, enabled)
         }
 
         holder.btnRenombrarTerminal.setOnClickListener { onRenombrar(terminal) }

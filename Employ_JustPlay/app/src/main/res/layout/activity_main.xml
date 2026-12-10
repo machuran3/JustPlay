@@ -138,10 +138,21 @@
                         app:layout_constraintBottom_toBottomOf="parent">
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
 
-                            <androidx.recyclerview.widget.RecyclerView
-                                android:id="@+id/rvSalasPorSalida"
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Salas Minicine" android:textColor="#DEFF9A" android:textSize="18sp" android:textStyle="bold" android:layout_marginTop="8dp" android:layout_marginBottom="8dp"/>
+                            <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvSalasMinicine" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Autitos (Simuladores)" android:textColor="#DEFF9A" android:textSize="18sp" android:textStyle="bold" android:layout_marginTop="24dp" android:layout_marginBottom="8dp"/>
+                            <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvSalasAutitos" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Just Dance" android:textColor="#DEFF9A" android:textSize="18sp" android:textStyle="bold" android:layout_marginTop="24dp" android:layout_marginBottom="8dp"/>
+                            <androidx.recyclerview.widget.RecyclerView android:id="@+id/rvSalasJustDance" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+                            <!-- CONTENEDOR DINÁMICO PARA SECCIONES CREADAS -->
+                            <LinearLayout
+                                android:id="@+id/llSeccionesSalasDinamicas"
                                 android:layout_width="match_parent"
-                                android:layout_height="wrap_content" />
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical" />
 
                             <androidx.cardview.widget.CardView
                                 android:layout_width="match_parent"
@@ -155,7 +166,7 @@
                                     android:layout_height="match_parent"
                                     android:orientation="vertical"
                                     android:padding="16dp">
-                                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Reservas sin sala sugerida (hoy)" android:textColor="#A0A0A0" android:textSize="14sp" android:textStyle="bold" />
+                                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Próximas Reservas (Hoy)" android:textColor="#A0A0A0" android:textSize="14sp" android:textStyle="bold" />
                                     <LinearLayout
                                         android:id="@+id/llContenedorReservasDash"
                                         android:layout_width="match_parent"

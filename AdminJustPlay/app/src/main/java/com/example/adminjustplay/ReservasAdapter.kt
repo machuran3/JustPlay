@@ -45,7 +45,7 @@ class ReservasAdapter(
         holder.tvTipoBadge.text = reserva.tipoSala
 
         holder.tvNombre.text = reserva.nombre
-        val textoDuracion = if (!reserva.tipoSala.equals("Minicine", ignoreCase = true) && reserva.duracion.isNotBlank()) " | Tiempo: ${reserva.duracion}" else ""
+        val textoDuracion = if (reserva.duracion.isNotEmpty()) " | Tiempo: ${reserva.duracion}" else ""
         holder.tvDetalles.text = "Cel: ${if (reserva.celular.isNotEmpty()) reserva.celular else "S/N"}$textoDuracion"
 
         if (reserva.tipoSala.equals("Autitos", ignoreCase = true)) {

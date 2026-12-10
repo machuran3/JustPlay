@@ -40,6 +40,7 @@ class PosViewModel(
 
     private val _uiState = MutableStateFlow(
         PosUiState(
+            workerPermissions = securityService?.workerPermissionsFlow?.value ?: WorkerPermissions(),
             deviceId = securityService?.identity?.deviceId ?: "POS-PC-01",
             currentAppVersion = AutoUpdaterService.CURRENT_APP_VERSION
         )

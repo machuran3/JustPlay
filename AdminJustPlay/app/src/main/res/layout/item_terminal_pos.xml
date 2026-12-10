@@ -148,6 +148,16 @@
                     android:layout_height="wrap_content" />
             </LinearLayout>
 
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switchInventarioTerminal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:background="#1E2235"
+                android:padding="8dp"
+                android:text="Permitir inventario en esta PC"
+                android:textColor="#FFFFFF" />
+
             <!-- BOTONES DE ACCION RÁPIDA -->
             <LinearLayout
                 android:layout_width="match_parent"

@@ -46,6 +46,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
+import androidx.core.view.descendants
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -2265,19 +2266,6 @@ class MainActivity : AppCompatActivity() {
         dialogBuilder.show()
     }
 
-    private fun convertirTiempoAMilisegundos(tiempoStr: String): Long? {
-        if (tiempoStr.isEmpty()) return null
-        val partes = tiempoStr.split(":")
-        return try {
-            when (partes.size) {
-                1 -> partes[0].toLong() * 60 * 60 * 1000
-                2 -> (partes[0].toLong() * 60 * 60 * 1000) + (partes[1].toLong() * 60 * 1000)
-                3 -> (partes[0].toLong() * 60 * 60 * 1000) + (partes[1].toLong() * 60 * 1000) + (partes[2].toLong() * 1000)
-                else -> null
-            }
-        } catch (_: Exception) { null }
-    }
-
     private fun actualizarFiltrosSeccionesDinamicas() {
         val contenedor = findViewById<LinearLayout>(R.id.llFiltrosSeccionesDinamicas) ?: return
         contenedor.removeAllViews()
@@ -2573,10 +2561,12 @@ class MainActivity : AppCompatActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     if (esNueva) {
-                        val mins = MinicineTarifaCalculator.parsearTextoAMinutos(s.toString())
-                        if (mins > 0) {
-                            val calc = MinicineTarifaCalculator.calcular(mins)
-                            etPrecioSala.setText(if (calc % 1.0 == 0.0) calc.toInt().toString() else calc.toString())
+                        val texto = s.toString().trim()
+                        val segundos = parsearDuracionSalaEnSegundos(texto)
+                        if (segundos != null || texto.isEmpty()) {
+                            val minutos = ((segundos ?: 0L) / 60).toInt()
+                            val tarifa = MinicineTarifaCalculator.calcular(minutos)
+                            etPrecioSala.setText(if (tarifa % 1.0 == 0.0) tarifa.toInt().toString() else tarifa.toString())
                         }
                     }
                 }
@@ -2663,7 +2653,13 @@ class MainActivity : AppCompatActivity() {
         if (reservaPrevia != null) {
             etCliente.setText(reservaPrevia.nombre)
             etCelular.setText(reservaPrevia.celular)
-            etTiempo.setText(if (esMinicine) "" else reservaPrevia.duracion)
+            val duracionReservada = reservaPrevia.duracion.trim()
+            val tiempoInicial = when {
+                esMinicine -> ""
+                duracionReservada.endsWith("min", ignoreCase = true) -> duracionReservada.dropLast(3).trim()
+                else -> duracionReservada
+            }
+            etTiempo.setText(tiempoInicial)
             when {
                 reservaPrevia.metodoPagoAdelanto.startsWith("Mixto", ignoreCase = true) -> {
                     rbPagoMixto?.isChecked = true
@@ -2789,7 +2785,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnCheckedChangeListener { _, isChecked ->
                     pedido.estaEntregado = isChecked
-                    database.child("salas").child(sala.id.toString()).setValue(sala)
+                    if (!esNueva) {
+                        database.child("salas").child(sala.id.toString()).setValue(sala)
+                    }
                 }
             }
 
@@ -2821,10 +2819,17 @@ class MainActivity : AppCompatActivity() {
                 etPelicula.setText(sala.pelicula)
             }
 
-            sala.tiempoRestanteMillis?.let {
-                val h = (it / (1000 * 60 * 60)) % 24
-                val m = (it / (1000 * 60)) % 60
-                etTiempo.setText(String.format("%d:%02d", h, m))
+            sala.tiempoRestanteMillis?.takeIf { it > 0 }?.let {
+                val segundos = it / 1000
+                val horas = segundos / 3600
+                val minutos = (segundos / 60) % 60
+                val resto = segundos % 60
+                val tiempo = if (resto == 0L) {
+                    String.format(Locale.ROOT, "%d:%02d", horas, minutos)
+                } else {
+                    String.format(Locale.ROOT, "%d:%02d:%02d", horas, minutos, resto)
+                }
+                etTiempo.setText(tiempo)
             }
             btnCancelar.text = "Liberar Sala"
             btnCancelar.setTextColor(Color.parseColor("#FF5252"))
@@ -2895,42 +2900,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        fun ejecutarGuardadoSala(nombreCliente: String, celularCliente: String, tiempoStr: String, metodoPago: String) {
-            sala.cliente = nombreCliente
-            sala.celular = celularCliente
-            sala.pelicula = if (esMinicine) etPelicula.text.toString().trim() else "N/A"
-            sala.estado = EstadoSala.OCUPADA
-            sala.precioCobrado = etPrecioSala.text.toString().toDoubleOrNull() ?: 0.0
-            sala.metodoPago = metodoPago
-            sala.comprobanteUri = if (metodoPago.contains("QR", ignoreCase = true) || metodoPago.startsWith("Mixto", ignoreCase = true)) rutaComprobanteActual else null
-
-            val montoEfec = if (metodoPago.startsWith("Mixto", ignoreCase = true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodoPago == "Efectivo") sala.precioCobrado else 0.0
-            val montoQR = if (metodoPago.startsWith("Mixto", ignoreCase = true)) maxOf(0.0, sala.precioCobrado - montoEfec) else if (metodoPago.contains("QR", ignoreCase = true)) sala.precioCobrado else 0.0
-            sala.montoEfectivo = montoEfec
-            sala.montoQR = montoQR
-
-            val duracionMillis = convertirTiempoAMilisegundos(tiempoStr)
-            sala.tiempoRestanteMillis = duracionMillis
-
-            if (duracionMillis != null && duracionMillis > 0L) {
-                val ahora = System.currentTimeMillis()
-                val tiempoFin = ahora + duracionMillis
-                sala.endTimeMillis = tiempoFin
-
-                val cal = Calendar.getInstance()
-                cal.timeInMillis = tiempoFin
-                sala.horaFinProgramada = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
-
-                AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, tiempoFin)
-            } else {
-                sala.horaFinProgramada = "Tiempo por asignar"
-                sala.endTimeMillis = null
-                AlarmUtils.cancelarAlarmaSala(this, sala.id)
-            }
-
-            // GUARDAR EN FIREBASE
-            database.child("salas").child(sala.id.toString()).setValue(sala)
-
+        fun registrarGuardadoSala(
+            sala: Sala,
+            tiempoStr: String,
+            metodoPago: String
+        ) {
+            val nombreCliente = sala.cliente.orEmpty()
+            val montoEfec = sala.montoEfectivo
+            val montoQR = sala.montoQR
             val tipoSala = when {
                 sala.seccionNombre.isNotBlank() -> sala.seccionNombre
                 esMinicine -> "Minicine"
@@ -2945,7 +2922,7 @@ class MainActivity : AppCompatActivity() {
                 salaId = sala.id.toString(),
                 salaNombre = sala.nombre,
                 categoria = tipoSala,
-                tiempoMinutos = ((duracionMillis ?: 0L) / (60 * 1000)).toInt(),
+                tiempoMinutos = ((sala.tiempoRestanteMillis ?: 0L) / 60_000).toInt(),
                 usuarioNombre = usuarioActual,
                 usuarioRol = "Empleado",
                 detalles = "Cliente: ${sala.cliente ?: "N/A"} | Precio: ${sala.precioCobrado} Bs ($metodoPago)"
@@ -2968,7 +2945,7 @@ class MainActivity : AppCompatActivity() {
                     metodoPago = metodoPago,
                     montoEfectivo = montoEfec,
                     montoQR = montoQR,
-                    comprobanteUri = if (metodoPago != "Efectivo") rutaComprobanteActual else null,
+                    comprobanteUri = sala.comprobanteUri,
                     cantidadVolantes = if (esAutitos) (reservaPrevia?.cantidadVolantes ?: 1) else null,
                     creadoPor = usuarioActual,
                     eliminado = false
@@ -2993,7 +2970,7 @@ class MainActivity : AppCompatActivity() {
                         metodoPago = metodoPago,
                         montoEfectivo = if (metodoPago == "Efectivo") pedido.subtotal() else 0.0,
                         montoQR = if (metodoPago.contains("QR", true)) pedido.subtotal() else 0.0,
-                        comprobanteUri = if (metodoPago != "Efectivo") rutaComprobanteActual else null,
+                        comprobanteUri = sala.comprobanteUri,
                         creadoPor = usuarioActual,
                         eliminado = false
                     )
@@ -3004,18 +2981,74 @@ class MainActivity : AppCompatActivity() {
             } else {
                 actualizarRegistroDeSala(sala)
             }
+        }
 
-            if (reservaPrevia != null) {
-                database.child("reservas").child(reservaPrevia.idFirebase).removeValue()
+        fun ejecutarGuardadoSala(
+            nombreCliente: String,
+            celularCliente: String,
+            tiempoStr: String,
+            duracionMillis: Long?,
+            metodoPago: String
+        ) {
+            val salaActualizada = sala.copy(pedidos = sala.pedidos.map { it.copy() }.toMutableList())
+            salaActualizada.cliente = nombreCliente
+            salaActualizada.celular = celularCliente
+            salaActualizada.pelicula = if (esMinicine) etPelicula.text.toString().trim() else "N/A"
+            salaActualizada.estado = EstadoSala.OCUPADA
+            salaActualizada.precioCobrado = etPrecioSala.text.toString().toDoubleOrNull() ?: 0.0
+            salaActualizada.metodoPago = metodoPago
+            salaActualizada.comprobanteUri = if (metodoPago.contains("QR", ignoreCase = true) || metodoPago.startsWith("Mixto", ignoreCase = true)) rutaComprobanteActual else null
+
+            val montoEfec = if (metodoPago.startsWith("Mixto", ignoreCase = true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodoPago == "Efectivo") salaActualizada.precioCobrado else 0.0
+            val montoQR = if (metodoPago.startsWith("Mixto", ignoreCase = true)) maxOf(0.0, salaActualizada.precioCobrado - montoEfec) else if (metodoPago.contains("QR", ignoreCase = true)) salaActualizada.precioCobrado else 0.0
+            salaActualizada.montoEfectivo = montoEfec
+            salaActualizada.montoQR = montoQR
+
+            salaActualizada.tiempoRestanteMillis = duracionMillis
+
+            if (duracionMillis != null) {
+                val ahora = System.currentTimeMillis()
+                val tiempoFin = ahora + duracionMillis
+                salaActualizada.endTimeMillis = tiempoFin
+
+                val cal = Calendar.getInstance()
+                cal.timeInMillis = tiempoFin
+                salaActualizada.horaFinProgramada = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
+            } else {
+                salaActualizada.horaFinProgramada = "Tiempo por asignar"
+                salaActualizada.endTimeMillis = null
             }
 
-            dialog.dismiss()
+            val cambios = mutableMapOf<String, Any?>("salas/${salaActualizada.id}" to salaActualizada)
+            if (reservaPrevia != null) {
+                cambios["reservas/${reservaPrevia.idFirebase}"] = null
+            }
+
+            val controlesGuardado = listOf(btnConfirmar, btnCancelar, btnAgregarPedido) +
+                llListaPedidos.descendants.filter { it.isClickable }.toList()
+            controlesGuardado.forEach { it.isEnabled = false }
+            database.updateChildren(cambios).addOnCompleteListener { resultado ->
+                if (resultado.isSuccessful) {
+                    registrarGuardadoSala(salaActualizada, tiempoStr, metodoPago)
+                    dialog.dismiss()
+                } else {
+                    controlesGuardado.forEach { it.isEnabled = true }
+                    Log.e("Employ_JustPlay", "Error al guardar la sala ${salaActualizada.id}", resultado.exception)
+                    Toast.makeText(this, "No se pudo guardar la sala. Intenta de nuevo.", Toast.LENGTH_LONG).show()
+                }
+            }
         }
 
         btnConfirmar.setOnClickListener {
             val nombreCliente = etCliente.text.toString().trim()
             val celularCliente = etCelular.text.toString().trim()
             val tiempoStr = etTiempo.text.toString().trim()
+            val segundos = parsearDuracionSalaEnSegundos(tiempoStr)
+            if (tiempoStr.isNotEmpty() && segundos == null) {
+                etTiempo.error = "Ingresa minutos o una duración como 1:20"
+                return@setOnClickListener
+            }
+            val duracionMillis = segundos?.times(1000)
             val metodoPago = when {
                 rbPagoQR.isChecked -> "QR"
                 rbPagoMixto?.isChecked == true -> {
@@ -3054,11 +3087,11 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         .setNegativeButton("Continuar sin foto") { _, _ ->
-                            ejecutarGuardadoSala(nombreCliente, celularCliente, tiempoStr, metodoPago)
+                            ejecutarGuardadoSala(nombreCliente, celularCliente, tiempoStr, duracionMillis, metodoPago)
                         }
                         .show()
                 } else {
-                    ejecutarGuardadoSala(nombreCliente, celularCliente, tiempoStr, metodoPago)
+                    ejecutarGuardadoSala(nombreCliente, celularCliente, tiempoStr, duracionMillis, metodoPago)
                 }
             }
 

@@ -547,9 +547,9 @@ object AppUpdateManager {
     fun obtenerVersionAppActual(context: Context): String {
         return try {
             val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: "1.1.5"
+            pInfo.versionName ?: "1.1.6"
         } catch (e: Exception) {
-            "1.1.5"
+            "1.1.6"
         }
     }
 

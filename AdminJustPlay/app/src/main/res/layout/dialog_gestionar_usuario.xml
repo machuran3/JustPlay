@@ -203,6 +203,51 @@
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
+            <!-- PERMISO DE INVENTARIO -->
+            <androidx.cardview.widget.CardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="#24283B"
+                app:cardCornerRadius="10dp"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="📦 Permitir Realizar Inventario"
+                            android:textColor="#DEFF9A"
+                            android:textSize="14sp"
+                            android:textStyle="bold"/>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Autoriza a este trabajador a crear/editar productos y ajustar stock"
+                            android:textColor="#A0A0A0"
+                            android:textSize="11sp"/>
+                    </LinearLayout>
+
+                    <CheckBox
+                        android:id="@+id/cbPermitirInventario"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:buttonTint="#DEFF9A"/>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
             <!-- BLOQUEO MANUAL -->
             <androidx.cardview.widget.CardView
                 android:layout_width="match_parent"

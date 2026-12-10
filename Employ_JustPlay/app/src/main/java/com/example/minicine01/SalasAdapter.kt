@@ -20,7 +20,10 @@ class SalasAdapter(
     private val onClickSala: (Sala) -> Unit
 ) : RecyclerView.Adapter<SalasAdapter.SalaViewHolder>() {
 
-    fun actualizarLista(nuevaLista: List<Sala>) {
+    private var reservasPorSala: Map<Int, List<Reserva>> = emptyMap()
+
+    fun actualizarLista(nuevaLista: List<Sala>, reservas: Map<Int, List<Reserva>>) {
+        reservasPorSala = reservas
         listaSalas = nuevaLista.toList()
         notifyDataSetChanged()
     }
@@ -42,7 +45,6 @@ class SalasAdapter(
     override fun onBindViewHolder(holder: SalaViewHolder, position: Int) {
         val salaActual = listaSalas[position]
 
-        holder.tvNombreSala.text = salaActual.nombre
         holder.timer?.cancel()
         holder.tvCountdown.clearAnimation()
 
@@ -52,6 +54,12 @@ class SalasAdapter(
             holder.tvSalaCliente.text = "👤 ${salaActual.cliente}"
         } else {
             holder.tvSalaCliente.visibility = View.GONE
+        }
+
+        val reservas = reservasPorSala[salaActual.id].orEmpty()
+        holder.tvNombreSala.text = if (reservas.isEmpty()) salaActual.nombre else {
+            val nombres = reservas.joinToString(" · ") { "${it.nombre} (${it.horaProgramada})" }
+            "${salaActual.nombre} → $nombres"
         }
 
         when (salaActual.estado) {

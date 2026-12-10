@@ -294,6 +294,54 @@ class PosManagementManager(
         container.addView(cbEliminarProd)
         container.addView(cbEliminarRegHoy)
 
+        val tvWorkersTitle = TextView(context).apply {
+            text = "\n👤 ¿Quién puede realizar Inventario? (Por Trabajador)"
+            setTextColor(Color.parseColor("#DEFF9A"))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 12, 0, 6)
+        }
+        container.addView(tvWorkersTitle)
+
+        val llWorkersPerms = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        container.addView(llWorkersPerms)
+
+        val workerCheckBoxes = mutableMapOf<String, android.widget.CheckBox>()
+        database.child("presencia_usuarios").get().addOnSuccessListener { snapUsers ->
+            llWorkersPerms.removeAllViews()
+            workerCheckBoxes.clear()
+            for (uSnap in snapUsers.children) {
+                val uId = uSnap.key ?: continue
+                val uNombre = uSnap.child("nombre").getValue(String::class.java) ?: "Dispositivo $uId"
+                val uRol = uSnap.child("rol").getValue(String::class.java) ?: "Empleado"
+                val uApp = uSnap.child("app").getValue(String::class.java) ?: ""
+                if (uRol.equals("Administrador", ignoreCase = true) || uApp.contains("Admin", ignoreCase = true)) continue
+                val puedeInv = uSnap.child("puede_inventario").getValue(Boolean::class.java) == true
+                val cbUser = android.widget.CheckBox(context).apply {
+                    text = "👤 $uNombre ($uId)"
+                    isChecked = puedeInv
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    setPadding(8, 6, 8, 6)
+                }
+                workerCheckBoxes[uId] = cbUser
+                llWorkersPerms.addView(cbUser)
+            }
+            if (workerCheckBoxes.isEmpty()) {
+                llWorkersPerms.addView(TextView(context).apply {
+                    text = "No hay trabajadores registrados aún."
+                    setTextColor(Color.parseColor("#888888"))
+                    textSize = 11f
+                })
+            }
+        }
+
+        val scrollWrapper = android.widget.ScrollView(context).apply {
+            addView(container)
+        }
+
         database.child("config_pos").child("permisos_trabajadores").get().addOnSuccessListener { snap ->
             if (snap.exists()) {
                 cbCrear.isChecked = snap.child("crear_producto").getValue(Boolean::class.java) ?: true
@@ -306,7 +354,7 @@ class PosManagementManager(
 
         AlertDialog.Builder(context)
             .setTitle("🛡️ Permisos de Trabajadores")
-            .setView(container)
+            .setView(scrollWrapper)
             .setPositiveButton("Guardar Permisos") { _, _ ->
                 val fecha = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
                 val permisosMap = mapOf<String, Any>(
@@ -318,7 +366,13 @@ class PosManagementManager(
                     "actualizado_en" to fecha,
                     "actualizado_por" to "Admin (${DeviceInfoProvider.getDeviceModel()})"
                 )
-                database.child("config_pos").child("permisos_trabajadores").updateChildren(permisosMap)
+                val cambios = permisosMap.mapKeys { (campo, _) ->
+                    "config_pos/permisos_trabajadores/$campo"
+                }.toMutableMap()
+                for ((uId, cbUser) in workerCheckBoxes) {
+                    cambios["presencia_usuarios/$uId/puede_inventario"] = cbUser.isChecked
+                }
+                database.updateChildren(cambios)
                     .addOnSuccessListener {
                         Toast.makeText(context, "✅ Permisos de trabajadores actualizados en tiempo real", Toast.LENGTH_SHORT).show()
                     }

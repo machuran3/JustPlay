@@ -75,6 +75,8 @@ fun ReservationFormDialog(
     val isAutitos = selectedCategory.contains("aut", ignoreCase = true) ||
             selectedCategory.contains("volante", ignoreCase = true) ||
             selectedCategory.contains("simulador", ignoreCase = true)
+    val isCine = selectedCategory.contains("cine", ignoreCase = true) ||
+            selectedCategory.equals("Salas", ignoreCase = true)
 
     val scrollState = rememberScrollState()
 
@@ -95,8 +97,8 @@ fun ReservationFormDialog(
                 tipoSala = selectedCategory.trim(),
                 adelanto = adelantoAmount.trim(),
                 metodoPagoAdelanto = adelantoMethod.trim(),
-                comprobanteUri = comprobanteUri,
-                duracion = durationText.trim().ifBlank { "1:00" },
+                comprobanteUri = if (adelantoMethod.equals("Efectivo", ignoreCase = true)) null else comprobanteUri,
+                duracion = if (isCine) initialReservation?.duracion.orEmpty() else durationText.trim().ifBlank { "1:00" },
                 cantidadVolantes = if (isAutitos) (volantesCountText.toIntOrNull()?.coerceIn(1, 20) ?: 1) else 1,
                 asistio = initialReservation?.asistio ?: false,
                 horaLlegada = initialReservation?.horaLlegada
@@ -295,9 +297,6 @@ fun ReservationFormDialog(
                         }
                     }
 
-                    // 3. Sección / Categoría
-                    Text("🎮 ¿Qué desea reservar?", color = AccentLime, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -329,78 +328,80 @@ fun ReservationFormDialog(
                         }
                     }
 
-                    // Duración y Volantes
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = durationText,
-                            onValueChange = { durationText = it },
-                            label = { Text("⏱️ Duración (ej. 1:00, 1:30)") },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AccentGreen,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
+                    // Duración (solo para Autitos / Just Dance / Otros, oculta en Cine) y Volantes
+                    if (!isCine) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = durationText,
+                                onValueChange = { durationText = it },
+                                label = { Text("⏱️ Duración (ej. 1:00, 1:30)") },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = AccentGreen,
+                                    unfocusedBorderColor = BorderDark,
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
 
-                        if (isAutitos) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cur = volantesCountText.toIntOrNull() ?: 1
-                                        if (cur > 1) volantesCountText = (cur - 1).toString()
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(40.dp),
-                                    shape = RoundedCornerShape(8.dp)
+                            if (isAutitos) {
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text("-", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cur = volantesCountText.toIntOrNull() ?: 1
+                                            if (cur > 1) volantesCountText = (cur - 1).toString()
+                                        },
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(40.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("-", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
 
-                                OutlinedTextField(
-                                    value = volantesCountText,
-                                    onValueChange = { input ->
-                                        val digits = input.filter { it.isDigit() }
-                                        if (digits.isEmpty()) {
-                                            volantesCountText = ""
-                                        } else {
-                                            val num = digits.toIntOrNull()
-                                            if (num != null && num <= 20) {
-                                                volantesCountText = digits
+                                    OutlinedTextField(
+                                        value = volantesCountText,
+                                        onValueChange = { input ->
+                                            val digits = input.filter { it.isDigit() }
+                                            if (digits.isEmpty()) {
+                                                volantesCountText = ""
+                                            } else {
+                                                val num = digits.toIntOrNull()
+                                                if (num != null && num <= 20) {
+                                                    volantesCountText = digits
+                                                }
                                             }
-                                        }
-                                    },
-                                    label = { Text("🏎️ Carritos / Vol.", fontSize = 11.sp) },
-                                    placeholder = { Text("1", color = TextMuted) },
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = AccentGreen,
-                                        unfocusedBorderColor = BorderDark,
-                                        focusedTextColor = Color.White,
-                                        unfocusedTextColor = Color.White
-                                    ),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                        },
+                                        label = { Text("🏎️ Carritos / Vol.", fontSize = 11.sp) },
+                                        placeholder = { Text("1", color = TextMuted) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = AccentGreen,
+                                            unfocusedBorderColor = BorderDark,
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White
+                                        ),
+                                        modifier = Modifier.weight(1f)
+                                    )
 
-                                OutlinedButton(
-                                    onClick = {
-                                        val cur = volantesCountText.toIntOrNull() ?: 1
-                                        if (cur < 20) volantesCountText = (cur + 1).toString()
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(40.dp),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AccentLime)
+                                    OutlinedButton(
+                                        onClick = {
+                                            val cur = volantesCountText.toIntOrNull() ?: 1
+                                            if (cur < 20) volantesCountText = (cur + 1).toString()
+                                        },
+                                        contentPadding = PaddingValues(0.dp),
+                                        modifier = Modifier.size(40.dp),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AccentLime)
+                                    }
                                 }
                             }
                         }
@@ -446,55 +447,57 @@ fun ReservationFormDialog(
                         }
                     }
 
-                    // Comprobante
-                    Surface(
-                        color = BgDark,
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF33374B)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    // Comprobante (solo si es QR o Mixto; en Efectivo no es necesario)
+                    if (!adelantoMethod.equals("Efectivo", ignoreCase = true)) {
+                        Surface(
+                            color = BgDark,
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF33374B)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column {
-                                Text(
-                                    text = if (!comprobanteUri.isNullOrBlank()) "✅ Comprobante adjuntado" else "📎 Comprobante de Adelanto",
-                                    color = if (!comprobanteUri.isNullOrBlank()) AccentGreen else TextSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = if (!comprobanteUri.isNullOrBlank()) "Listo para registrar con la reserva" else "Opcional (Foto o captura de QR)",
-                                    color = TextSecondary,
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!comprobanteUri.isNullOrBlank()) {
-                                    IconButton(onClick = { comprobanteUri = null }, modifier = Modifier.size(32.dp)) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Quitar foto", tint = AlertRed)
-                                    }
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (!comprobanteUri.isNullOrBlank()) "✅ Comprobante adjuntado" else "📎 Comprobante de Adelanto",
+                                        color = if (!comprobanteUri.isNullOrBlank()) AccentGreen else TextSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = if (!comprobanteUri.isNullOrBlank()) "Listo para registrar con la reserva" else "Opcional (Foto o captura de QR)",
+                                        color = TextSecondary,
+                                        fontSize = 10.sp
+                                    )
                                 }
 
-                                Button(
-                                    onClick = {
-                                        val files = ReceiptImageUtils.pickImagesFromNativeDialog("Seleccionar Comprobante de Reserva")
-                                        if (files.isNotEmpty()) {
-                                            val payload = ReceiptImageUtils.processAndCompressImageFile(files.first())
-                                            comprobanteUri = payload
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!comprobanteUri.isNullOrBlank()) {
+                                        IconButton(onClick = { comprobanteUri = null }, modifier = Modifier.size(32.dp)) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Quitar foto", tint = AlertRed)
                                         }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = AccentLime,
-                                        contentColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) {
-                                    Text(if (comprobanteUri.isNullOrBlank()) "Examinar..." else "Cambiar...", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            val files = ReceiptImageUtils.pickImagesFromNativeDialog("Seleccionar Comprobante de Reserva")
+                                            if (files.isNotEmpty()) {
+                                                val payload = ReceiptImageUtils.processAndCompressImageFile(files.first())
+                                                comprobanteUri = payload
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = AccentLime,
+                                            contentColor = Color.Black
+                                        ),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text(if (comprobanteUri.isNullOrBlank()) "Examinar..." else "Cambiar...", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }

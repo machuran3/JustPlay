@@ -223,10 +223,6 @@ class PosViewModel(
         _uiState.update { it.copy(scheduleCategoryFilter = cat) }
     }
 
-    fun setScheduleViewMode(mode: String) {
-        _uiState.update { it.copy(scheduleViewMode = mode) }
-    }
-
     fun refreshSchedule() {
         val todayStr = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date())
         _uiState.update { it.copy(scheduleSelectedDate = todayStr) }

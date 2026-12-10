@@ -310,10 +310,8 @@ fun main() = application {
                                 records = state.sessionRecords,
                                 selectedDate = state.scheduleSelectedDate,
                                 categoryFilter = state.scheduleCategoryFilter,
-                                viewMode = state.scheduleViewMode,
                                 onDateChange = { viewModel.setScheduleSelectedDate(it) },
                                 onCategoryFilterChange = { viewModel.setScheduleCategoryFilter(it) },
-                                onViewModeChange = { viewModel.setScheduleViewMode(it) },
                                 onRoomClick = { viewModel.openRoomDetail(it) },
                                 onRefresh = { viewModel.refreshSchedule() }
                             )

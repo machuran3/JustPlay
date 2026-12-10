@@ -87,15 +87,6 @@
                     android:layout_marginStart="4dp"/>
             </LinearLayout>
 
-            <!-- TIPO DE SALA -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="🎮 ¿Qué desea reservar?"
-                android:textColor="#A0A0A0"
-                android:textSize="13sp"
-                android:layout_marginTop="14dp"/>
-
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -143,6 +134,7 @@
             <!-- TIEMPO / DURACION -->
             <EditText
                 android:id="@+id/etResDuracion"
+                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="time"

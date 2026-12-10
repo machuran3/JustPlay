@@ -38,6 +38,8 @@ object PresenciaManager {
     private var miFechaFinAccesoTexto: String = "Sin límite"
     private var estaBloqueadoAdmin: Boolean = false
     private var motivoBloqueoAdmin: String = ""
+    var puedeInventarioUsuario: Boolean = false
+        private set
 
     var onEstadoCambioListener: ((UsuarioPresencia) -> Unit)? = null
 
@@ -115,6 +117,7 @@ object PresenciaManager {
             userStatusRef.addValueEventListener(object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     try {
+                        puedeInventarioUsuario = snapshot.child("puede_inventario").getValue(Boolean::class.java) == true
                         if (snapshot.exists()) {
                             val adminNombre = snapshot.child("nombre").getValue(String::class.java)
                             val adminPin = snapshot.child("pin").getValue(String::class.java)

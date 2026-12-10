@@ -48,7 +48,6 @@ import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
 import androidx.core.view.descendants
 import androidx.drawerlayout.widget.DrawerLayout
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
@@ -102,9 +101,6 @@ class MainActivity : AppCompatActivity() {
     private val listaSecciones = mutableListOf<SeccionSala>()
     private val filtrosSeccionesDinamicasEstado = mutableMapOf<String, Boolean>()
 
-    private var adapterSalasMinicine: SalasAdapter? = null
-    private var adapterSalasAutitos: SalasAdapter? = null
-    private var adapterSalasJustDance: SalasAdapter? = null
 
     private val historialCompleto = mutableListOf<RegistroEntry>()
     private val historialFiltrado = mutableListOf<RegistroEntry>()
@@ -595,7 +591,7 @@ class MainActivity : AppCompatActivity() {
                 layoutBloqueo.visibility = View.GONE
                 tvLoginMensajeError.visibility = View.GONE
                 drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
-                navegarAPantalla("Just Play (Tablero)")
+                navegarAPantalla("Salas por hora de salida")
                 if (estaConectadoInternet) {
                     fabMain.visibility = View.VISIBLE
                 }
@@ -641,7 +637,6 @@ class MainActivity : AppCompatActivity() {
 
             runnableRelojes = object : Runnable {
                 override fun run() {
-                    actualizarRelojesReservas()
                     verificarTiemposSalas()
 
                     if (sesionIniciada) {
@@ -664,7 +659,7 @@ class MainActivity : AppCompatActivity() {
             btnMenuHamburguesa.setOnClickListener { drawerLayout.openDrawer(GravityCompat.START) }
 
             val navigationView = findViewById<NavigationView>(R.id.navigationView)
-            navigationView.menu.add(0, 1, 0, "Just Play (Tablero)").setIcon(android.R.drawable.ic_menu_sort_by_size)
+            navigationView.menu.add(0, 1, 0, "Salas por hora de salida").setIcon(android.R.drawable.ic_menu_sort_by_size)
             navigationView.menu.add(0, 2, 1, "Registro").setIcon(android.R.drawable.ic_menu_recent_history)
             navigationView.menu.add(0, 3, 2, "Reservas").setIcon(android.R.drawable.ic_menu_today)
             navigationView.menu.add(0, 4, 3, "Clientes Vetados").setIcon(android.R.drawable.ic_menu_close_clear_cancel)
@@ -967,6 +962,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     actualizarFiltrosSeccionesDinamicas()
                     renderizarReservasSeccionesDinamicas()
+                    actualizarListaSalasPorSalida()
                 } catch (t: Throwable) {
                     Log.e("Employ_JustPlay", "Error en secciones_salas", t)
                 }
@@ -998,20 +994,7 @@ class MainActivity : AppCompatActivity() {
 
                     salasDinamicas = tempSalas.filter { it !in salasMinicine && it !in salasAutitos && it !in salasJustDance }.sortedBy { it.id }
 
-                    val rvMinicine = findViewById<RecyclerView>(R.id.rvSalasMinicine)
-                    if (rvMinicine != null) {
-                        adapterSalasMinicine = actualizarRecyclerViewSalas(rvMinicine, salasMinicine, adapterSalasMinicine) { adapterSalasMinicine = it }
-                    }
-                    val rvAutitos = findViewById<RecyclerView>(R.id.rvSalasAutitos)
-                    if (rvAutitos != null) {
-                        adapterSalasAutitos = actualizarRecyclerViewSalas(rvAutitos, salasAutitos, adapterSalasAutitos) { adapterSalasAutitos = it }
-                    }
-                    val rvJustDance = findViewById<RecyclerView>(R.id.rvSalasJustDance)
-                    if (rvJustDance != null) {
-                        adapterSalasJustDance = actualizarRecyclerViewSalas(rvJustDance, salasJustDance, adapterSalasJustDance) { adapterSalasJustDance = it }
-                    }
-                    renderizarSeccionesDinamicas(salasDinamicas)
-
+                    actualizarListaSalasPorSalida()
                     actualizarContadorOcupacion()
 
                     for (sala in tempSalas) {
@@ -1133,9 +1116,10 @@ class MainActivity : AppCompatActivity() {
         layoutVetados.visibility = View.GONE
 
         when (titulo) {
-            "Just Play (Tablero)" -> {
+            "Salas por hora de salida" -> {
                 layoutTablero.visibility = View.VISIBLE
                 tvTituloToolbar.text = "Just Play"
+                actualizarListaSalasPorSalida()
                 PresenciaManager.actualizarSeccion("Tablero")
             }
             "Registro" -> {
@@ -1607,37 +1591,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderizarSeccionesDinamicas(salasDinamicas: List<Sala>) {
-        val contenedor = findViewById<LinearLayout>(R.id.llSeccionesSalasDinamicas) ?: return
-        contenedor.removeAllViews()
-
-        if (salasDinamicas.isEmpty()) return
-
-        val agrupadas = salasDinamicas.groupBy { it.seccionNombre.ifBlank { "Otras Salas" } }
-
-        for ((nombreSeccion, salasDeSeccion) in agrupadas) {
-            val secInfo = listaSecciones.find { it.nombre.equals(nombreSeccion, ignoreCase = true) }
-            val icon = secInfo?.icono ?: "🎮"
-
-            val tvHeader = TextView(this).apply {
-                text = "$icon $nombreSeccion"
-                setTextColor(Color.parseColor("#DEFF9A"))
-                textSize = 18f
-                setTypeface(null, Typeface.BOLD)
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                lp.setMargins(0, 32, 0, 16)
-                layoutParams = lp
-            }
-            contenedor.addView(tvHeader)
-
-            val rv = RecyclerView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            configurarRecyclerView(rv, salasDeSeccion)
-            contenedor.addView(rv)
-        }
-    }
-
     private fun renderizarReservasSeccionesDinamicas() {
         val contenedor = findViewById<LinearLayout>(R.id.llContenedorReservasSeccionesDinamicas) ?: return
         contenedor.removeAllViews()
@@ -1682,36 +1635,6 @@ class MainActivity : AppCompatActivity() {
             rv.layoutManager = LinearLayoutManager(this)
             rv.adapter = adapterRes
             contenedor.addView(rv)
-        }
-    }
-
-    private fun actualizarRecyclerViewSalas(rv: RecyclerView, lista: List<Sala>, adapterExistente: SalasAdapter?, onSetAdapter: (SalasAdapter) -> Unit): SalasAdapter {
-        return if (adapterExistente != null && rv.adapter == adapterExistente) {
-            adapterExistente.actualizarLista(lista)
-            adapterExistente
-        } else {
-            val nuevoAdapter = SalasAdapter(lista) { salaSeleccionada ->
-                if (!estaConectadoInternet) {
-                    mostrarDialogoDetallesSalaSoloLectura(salaSeleccionada)
-                } else {
-                    mostrarDialogoFuncion(salaSeleccionada, esNueva = (salaSeleccionada.estado == EstadoSala.DISPONIBLE))
-                }
-            }
-            if (rv.layoutManager == null) {
-                rv.layoutManager = GridLayoutManager(this, 2)
-            }
-            rv.adapter = nuevoAdapter
-            onSetAdapter(nuevoAdapter)
-            nuevoAdapter
-        }
-    }
-
-    private fun configurarRecyclerView(rv: RecyclerView, lista: List<Sala>) {
-        val adapterActual = rv.adapter as? SalasAdapter
-        if (adapterActual != null) {
-            adapterActual.actualizarLista(lista)
-        } else {
-            actualizarRecyclerViewSalas(rv, lista, null) {}
         }
     }
 
@@ -1824,38 +1747,63 @@ class MainActivity : AppCompatActivity() {
         tvJustDanceOcupados.text = "${salasJustDance.count { it.estado == EstadoSala.OCUPADA }} / ${salasJustDance.size}"
     }
 
-    private fun actualizarRelojesReservas() {
-        if (!::layoutTablero.isInitialized || layoutTablero.visibility != View.VISIBLE || !::llContenedorReservasDash.isInitialized) return
-        val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-        val hoyStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
-        val reservasHoy = listaReservasGlobales.filter { it.fecha == hoyStr && !it.asistio }.sortedBy { it.horaProgramada }
-        llContenedorReservasDash.removeAllViews()
+    private fun actualizarListaSalasPorSalida() {
+        val vistaSalas = findViewById<RecyclerView>(R.id.rvSalasPorSalida) ?: return
+        val salas = salasMinicine + salasAutitos + salasJustDance + salasDinamicas
+        val hoy = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
+        val formatoFecha = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).apply {
+            isLenient = false
+        }
+        val salidas = salas.associate { sala ->
+            val salida = if (sala.estado == EstadoSala.OCUPADA) {
+                sala.endTimeMillis?.takeIf { it > 0 }
+                    ?: runCatching { formatoFecha.parse("$hoy ${sala.horaFinProgramada}")?.time }.getOrNull()
+            } else null
+            sala.id to salida
+        }
+        val ordenadas = salas.sortedWith(
+            compareBy<Sala> { it.estado != EstadoSala.OCUPADA }
+                .thenBy { salidas[it.id] ?: Long.MAX_VALUE }
+                .thenBy { it.id }
+        )
 
-        if (reservasHoy.isEmpty()) {
-            val tv = TextView(this).apply { text = "Sin reservas programadas para hoy"; setTextColor(Color.WHITE) }
-            llContenedorReservasDash.addView(tv)
-            return
+        val reservasPorSala = mutableMapOf<Int, MutableList<Reserva>>()
+        val sinSala = mutableListOf<Reserva>()
+        for (reserva in listaReservasGlobales.filter { it.fecha == hoy && !it.asistio }.sortedBy { it.getSortTimestamp() }) {
+            val candidatas = ordenadas.filter { sala ->
+                if (sala.nombre.equals(reserva.tipoSala, ignoreCase = true)) return@filter true
+                when (reserva.tipoSala.trim().lowercase()) {
+                    "minicine", "cine", "cines", "salas" -> sala in salasMinicine
+                    "autitos", "volantes", "car", "cars" -> sala in salasAutitos
+                    "just dance", "justdance" -> sala in salasJustDance
+                    else -> sala.seccionNombre.equals(reserva.tipoSala, ignoreCase = true) ||
+                        sala.seccionId.equals(reserva.tipoSala, ignoreCase = true)
+                }
+            }
+            val sala = candidatas.firstOrNull { salidas[it.id] != null && it.id !in reservasPorSala }
+                ?: candidatas.firstOrNull { it.estado == EstadoSala.DISPONIBLE && it.id !in reservasPorSala }
+                ?: candidatas.firstOrNull { salidas[it.id] != null }
+                ?: candidatas.firstOrNull { it.estado == EstadoSala.DISPONIBLE }
+            if (sala == null) sinSala.add(reserva)
+            else reservasPorSala.getOrPut(sala.id) { mutableListOf() }.add(reserva)
         }
 
-        val ahora = System.currentTimeMillis()
-        reservasHoy.take(3).forEach { reserva ->
-            try {
-                val targetDate = sdf.parse("${reserva.fecha} ${reserva.horaProgramada}")
-                val diffMillis = targetDate!!.time - ahora
-                val tv = TextView(this).apply { textSize = 14f; setTypeface(null, Typeface.BOLD) }
+        val adapter = vistaSalas.adapter as? SalasAdapter ?: SalasAdapter(emptyList()) { sala ->
+            if (!estaConectadoInternet) mostrarDialogoDetallesSalaSoloLectura(sala)
+            else mostrarDialogoFuncion(sala, esNueva = sala.estado == EstadoSala.DISPONIBLE)
+        }.also {
+            vistaSalas.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+            vistaSalas.adapter = it
+        }
+        adapter.actualizarLista(ordenadas, reservasPorSala)
 
-                if (diffMillis > 0) {
-                    val h = (diffMillis / (1000 * 60 * 60)) % 24
-                    val m = (diffMillis / (1000 * 60)) % 60
-                    val s = (diffMillis / 1000) % 60
-                    tv.text = "${reserva.nombre} (${reserva.tipoSala}): ${String.format("%02d:%02d:%02d", h, m, s)}"
-                    tv.setTextColor(Color.parseColor("#DEFF9A"))
-                } else {
-                    tv.text = "${reserva.nombre} (${reserva.tipoSala}): Atraso ${Math.abs(diffMillis / (1000 * 60))}m"
-                    tv.setTextColor(Color.parseColor("#FF5252"))
-                }
-                llContenedorReservasDash.addView(tv)
-            } catch (_: Exception) {}
+        llContenedorReservasDash.removeAllViews()
+        (llContenedorReservasDash.parent as View).visibility = if (sinSala.isEmpty()) View.GONE else View.VISIBLE
+        for (reserva in sinSala) {
+            llContenedorReservasDash.addView(TextView(this).apply {
+                text = "${reserva.horaProgramada} · ${reserva.nombre} (${reserva.tipoSala})"
+                setTextColor(Color.WHITE)
+            })
         }
     }
 
@@ -1903,18 +1851,21 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(tvSub)
 
+        val puedeInvUsuario = PresenciaManager.puedeInventarioUsuario
+        val effCrear = puedeInvUsuario && permisoCrearProducto
+
         val btnNuevoProd = Button(this).apply {
-            text = if (permisoCrearProducto) "➕ Agregar Producto al Catálogo" else "🔒 Agregar Producto (Sin Permiso)"
-            setBackgroundColor(if (permisoCrearProducto) Color.parseColor("#DEFF9A") else Color.parseColor("#2A2F42"))
-            setTextColor(if (permisoCrearProducto) Color.BLACK else Color.parseColor("#888888"))
+            text = if (effCrear) "➕ Agregar Producto al Catálogo" else "🔒 Agregar Producto (Sin Permiso)"
+            setBackgroundColor(if (effCrear) Color.parseColor("#DEFF9A") else Color.parseColor("#2A2F42"))
+            setTextColor(if (effCrear) Color.BLACK else Color.parseColor("#888888"))
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.setMargins(0, 0, 0, 12)
             layoutParams = lp
             setOnClickListener {
-                if (!permisoCrearProducto) {
-                    Toast.makeText(this@MainActivity, "🔒 El Administrador deshabilitó la creación de nuevos productos.", Toast.LENGTH_LONG).show()
+                if (!PresenciaManager.puedeInventarioUsuario || !permisoCrearProducto) {
+                    Toast.makeText(this@MainActivity, "🔒 El Administrador no te habilitó el permiso para realizar inventario / crear productos.", Toast.LENGTH_LONG).show()
                 } else {
                     mostrarDialogoCrearEditarProductoEmpleado(null)
                 }
@@ -1958,8 +1909,10 @@ class MainActivity : AppCompatActivity() {
                         lp.setMargins(0, 0, 0, 8)
                         layoutParams = lp
                         setOnClickListener {
-                            if (!permisoEditarProducto && !permisoAjustarStock && !permisoEliminarProducto) {
-                                Toast.makeText(this@MainActivity, "🔒 Solo lectura: El Administrador restringió la edición de productos y stock.", Toast.LENGTH_LONG).show()
+                            val invOverride = PresenciaManager.puedeInventarioUsuario
+                            val canAnyEdit = invOverride && (permisoEditarProducto || permisoAjustarStock || permisoEliminarProducto)
+                            if (!canAnyEdit) {
+                                Toast.makeText(this@MainActivity, "🔒 Solo lectura: El Administrador no te habilitó el permiso de inventario.", Toast.LENGTH_LONG).show()
                             } else {
                                 mostrarDialogoCrearEditarProductoEmpleado(barcode, nombre, precio, stock, categoria, gramaje)
                             }
@@ -2017,6 +1970,10 @@ class MainActivity : AppCompatActivity() {
         categoriaExistente: String = "Snacks",
         gramajeExistente: String = ""
     ) {
+        if (!PresenciaManager.puedeInventarioUsuario) {
+            Toast.makeText(this, "El administrador debe habilitar el permiso de inventario.", Toast.LENGTH_LONG).show()
+            return
+        }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 20, 24, 20)
@@ -2128,8 +2085,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(tvCatLabel)
         container.addView(spinnerCategoria)
 
-        val puedeEditarDatos = if (codigoExistente == null) permisoCrearProducto else permisoEditarProducto
-        val puedeCambiarStock = if (codigoExistente == null) permisoCrearProducto else permisoAjustarStock
+        val invOverride = PresenciaManager.puedeInventarioUsuario
+        val puedeEditarDatos = invOverride && (if (codigoExistente == null) permisoCrearProducto else permisoEditarProducto)
+        val puedeCambiarStock = invOverride && (if (codigoExistente == null) permisoCrearProducto else permisoAjustarStock)
 
         etCodigo.isEnabled = puedeEditarDatos
         etNombre.isEnabled = puedeEditarDatos
@@ -2168,6 +2126,7 @@ class MainActivity : AppCompatActivity() {
                 if (code.isNotEmpty() && name.isNotEmpty()) {
                     // Validar duplicados de código y nombre en Firebase
                     database.child("productos_catalogo").get().addOnSuccessListener { snap ->
+                        if (!PresenciaManager.puedeInventarioUsuario) return@addOnSuccessListener
                         val esNuevo = codigoExistente == null
                         val codigoCambio = codigoExistente != null && codigoExistente != code
 
@@ -2243,8 +2202,9 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
 
-        if (codigoExistente != null && permisoEliminarProducto) {
+        if (codigoExistente != null && permisoEliminarProducto && invOverride) {
             dialogBuilder.setNeutralButton("🗑️ Eliminar") { _, _ ->
+                if (!PresenciaManager.puedeInventarioUsuario || !permisoEliminarProducto) return@setNeutralButton
                 database.child("productos_catalogo").child(codigoExistente).removeValue()
                 productAuditManager.registrarAuditoriaProducto(
                     tipoOperacion = "ELIMINACION",
@@ -2533,7 +2493,7 @@ class MainActivity : AppCompatActivity() {
 
         var rutaComprobanteActual: String? = sala.comprobanteUri
 
-        val esMinicine = salasMinicine.contains(sala) || sala.id < 100 || sala.esMinicine()
+        val esMinicine = sala.esMinicine()
         val esAutitos = salasAutitos.contains(sala) || sala.id in 101..199
         val esJustDance = salasJustDance.contains(sala) || sala.id >= 200
 
@@ -3224,6 +3184,7 @@ class MainActivity : AppCompatActivity() {
             if (sec.id.lowercase() in listOf("minicine", "autitos", "just_dance") ||
                 sec.nombre.lowercase() in listOf("minicine", "autitos", "volantes", "just dance")) continue
             val rb = RadioButton(this).apply {
+                id = View.generateViewId()
                 text = "${sec.icono} ${sec.nombre}"
                 tag = sec.nombre
                 setTextColor(Color.WHITE)
@@ -3278,7 +3239,7 @@ class MainActivity : AppCompatActivity() {
                     for (i in 0 until rgTipo.childCount) {
                         val child = rgTipo.getChildAt(i)
                         if (child is RadioButton && child.tag?.toString()?.equals(reservaExistente.tipoSala, ignoreCase = true) == true) {
-                            child.isChecked = true
+                            rgTipo.check(child.id)
                             checkedCustom = true
                             break
                         }
@@ -3301,6 +3262,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 else -> {
                     rbResPagoEfectivo.isChecked = true
+                    llResSeccionQR.visibility = View.GONE
                 }
             }
             actualizarVistaPreviaResQR(resComprobantePath)
@@ -3308,6 +3270,7 @@ class MainActivity : AppCompatActivity() {
             rgTipo.check(R.id.rbResCine)
             actualizarVisibilidadVolantes(R.id.rbResCine)
             etVolantes.setText("1")
+            llResSeccionQR.visibility = View.GONE
         }
 
         rgResMetodoPago.setOnCheckedChangeListener { _, checkedId ->
@@ -3472,7 +3435,7 @@ class MainActivity : AppCompatActivity() {
                 adelanto = etAdelanto.text.toString().trim(),
                 metodoPagoAdelanto = metodoPagoAdelanto,
                 comprobanteUri = if (metodoPagoAdelanto != "Efectivo") comprobantePath else null,
-                duracion = etDuracion.text.toString().trim(),
+                duracion = if (tipoSala == "Minicine") "" else etDuracion.text.toString().trim(),
                 cantidadVolantes = volantesCant
             )
             database.child("reservas").child(key).setValue(nuevaReserva)
@@ -3485,7 +3448,7 @@ class MainActivity : AppCompatActivity() {
             reservaExistente.adelanto = etAdelanto.text.toString().trim()
             reservaExistente.metodoPagoAdelanto = metodoPagoAdelanto
             reservaExistente.comprobanteUri = if (metodoPagoAdelanto != "Efectivo") comprobantePath else null
-            reservaExistente.duracion = etDuracion.text.toString().trim()
+            if (tipoSala != "Minicine") reservaExistente.duracion = etDuracion.text.toString().trim()
             reservaExistente.cantidadVolantes = volantesCant
             database.child("reservas").child(reservaExistente.idFirebase).setValue(reservaExistente)
         }

@@ -75,7 +75,7 @@ fun RoomDetailDialog(
     var gameOrMovie by remember(room, prefillReservation) {
         mutableStateOf(room.pelicula ?: "")
     }
-    val isMinicineRoom = room.categoria == "Minicine" || room.id < 100
+    val isMinicineRoom = room.categoria.equals("Minicine", ignoreCase = true) || (room.categoria.isBlank() && room.id < 100)
     var manualTimeText by remember(room, prefillReservation) {
         mutableStateOf(
             when {
@@ -470,7 +470,7 @@ fun RoomDetailDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("⏱️ Tiempo de Alquiler:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    if (room.categoria == "Minicine" || room.id < 100) {
+                                    if (isMinicineRoom) {
                                         Surface(
                                             color = AccentLime.copy(alpha = 0.15f),
                                             shape = RoundedCornerShape(4.dp),
@@ -495,7 +495,7 @@ fun RoomDetailDialog(
                                     onValueChange = {
                                         manualTimeText = it
                                         selectedDurationPreset = null
-                                        if (room.categoria == "Minicine" || room.id < 100) {
+                                        if (room.categoria.equals("Minicine", ignoreCase = true) || (room.categoria.isBlank() && room.id < 100)) {
                                             val mins = com.justplay.pos.core.utils.MinicineTarifaCalculator.parsearTextoAMinutos(it)
                                             if (mins > 0) {
                                                 val calc = com.justplay.pos.core.utils.MinicineTarifaCalculator.calcular(mins)
@@ -519,7 +519,7 @@ fun RoomDetailDialog(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                val isMinicine = room.categoria == "Minicine" || room.id < 100
+                                val isMinicine = room.categoria.equals("Minicine", ignoreCase = true) || (room.categoria.isBlank() && room.id < 100)
 
                                 // Fila 1 de Atajos de Duración
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -970,7 +970,7 @@ fun RoomDetailDialog(
                                                             Text("🖼️ Ver Fotos (${occupiedUrls.size})", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                                         }
 
-                                                        if (onPickActiveRoomPhotos != null) {
+                                                        if (onPickActiveRoomPhotos != null && !room.metodoPago.equals("Efectivo", ignoreCase = true)) {
                                                             Button(
                                                                 onClick = { onPickActiveRoomPhotos(room.id) },
                                                                 colors = ButtonDefaults.buttonColors(containerColor = CardDark, contentColor = AccentLime),
@@ -984,7 +984,7 @@ fun RoomDetailDialog(
                                                     }
                                                 }
                                             }
-                                        } else if (onPickActiveRoomPhotos != null) {
+                                        } else if (onPickActiveRoomPhotos != null && !room.metodoPago.equals("Efectivo", ignoreCase = true)) {
                                             Spacer(modifier = Modifier.height(6.dp))
                                             Button(
                                                 onClick = { onPickActiveRoomPhotos(room.id) },
@@ -1046,21 +1046,23 @@ fun RoomDetailDialog(
                                                     )
                                                 )
 
-                                                OutlinedTextField(
-                                                    value = editGameOrMovie,
-                                                    onValueChange = { editGameOrMovie = it },
-                                                    label = { Text("Película / Juego", fontSize = 11.sp) },
-                                                    singleLine = true,
-                                                    modifier = Modifier.weight(1f),
-                                                    colors = OutlinedTextFieldDefaults.colors(
-                                                        focusedContainerColor = CardDark,
-                                                        unfocusedContainerColor = CardDark,
-                                                        focusedBorderColor = AccentLime,
-                                                        unfocusedBorderColor = BorderDark,
-                                                        focusedTextColor = TextPrimary,
-                                                        unfocusedTextColor = TextPrimary
+                                                if (room.categoria.equals("Minicine", ignoreCase = true) || (room.categoria.isBlank() && room.id < 100)) {
+                                                    OutlinedTextField(
+                                                        value = editGameOrMovie,
+                                                        onValueChange = { editGameOrMovie = it },
+                                                        label = { Text("Película / Contenido", fontSize = 11.sp) },
+                                                        singleLine = true,
+                                                        modifier = Modifier.weight(1f),
+                                                        colors = OutlinedTextFieldDefaults.colors(
+                                                            focusedContainerColor = CardDark,
+                                                            unfocusedContainerColor = CardDark,
+                                                            focusedBorderColor = AccentLime,
+                                                            unfocusedBorderColor = BorderDark,
+                                                            focusedTextColor = TextPrimary,
+                                                            unfocusedTextColor = TextPrimary
+                                                        )
                                                     )
-                                                )
+                                                }
                                             }
 
                                             Spacer(modifier = Modifier.height(6.dp))

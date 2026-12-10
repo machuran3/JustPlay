@@ -892,6 +892,7 @@ class MainActivity : AppCompatActivity() {
         val tvFechaFinCalculada = dialogView.findViewById<TextView>(R.id.tvFechaFinCalculada)
 
         val cbBloquear = dialogView.findViewById<CheckBox>(R.id.cbBloquearDispositivo)
+        val cbPermitirInventario = dialogView.findViewById<CheckBox>(R.id.cbPermitirInventario)
         val etMotivoBloqueo = dialogView.findViewById<EditText>(R.id.etMotivoBloqueoAdmin)
         val btnDesvincular = dialogView.findViewById<Button>(R.id.btnEliminarDispositivoLista)
         val btnGuardar = dialogView.findViewById<Button>(R.id.btnGuardarGestionUsuario)
@@ -943,6 +944,7 @@ class MainActivity : AppCompatActivity() {
         rbTiempo1Dia.setOnClickListener { actualizarTextoFechaFin() }
 
         cbBloquear.isChecked = usuario.bloqueado
+        cbPermitirInventario.isChecked = usuario.puede_inventario == true
         etMotivoBloqueo.setText(if (usuario.motivoBloqueo.isNotBlank()) usuario.motivoBloqueo else "Acceso restringido por el Administrador")
         etMotivoBloqueo.visibility = if (usuario.bloqueado) View.VISIBLE else View.GONE
 
@@ -985,6 +987,7 @@ class MainActivity : AppCompatActivity() {
                 "pin" to (if (nuevoPin.isNotEmpty()) nuevoPin else "0001"),
                 "rol" to nuevoRol,
                 "bloqueado" to estaBloqueado,
+                "puede_inventario" to cbPermitirInventario.isChecked,
                 "motivoBloqueo" to (if (motivo.isNotEmpty()) motivo else "Acceso restringido por el Administrador"),
                 "tiempoLimiteMillis" to nuevoTiempoMillis,
                 "tipoTiempoAcceso" to nuevoTipoTiempo,
@@ -4203,6 +4206,7 @@ class MainActivity : AppCompatActivity() {
 
         val btnVerTablaTarifas = dialogView.findViewById<Button>(R.id.btnVerTablaTarifas)
         val esMinicine = sala.esMinicine()
+        etPelicula.visibility = if (esMinicine) View.VISIBLE else View.GONE
         btnVerTablaTarifas?.visibility = if (esMinicine) View.VISIBLE else View.GONE
         btnVerTablaTarifas?.setOnClickListener {
             mostrarDialogoTablaTarifasMinicine { mins, precio ->
@@ -4663,6 +4667,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         rgResTipo.setOnCheckedChangeListener { _, checkedId ->
+            etResDuracion.visibility = if (checkedId == R.id.rbResCine) View.GONE else View.VISIBLE
             if (checkedId == R.id.rbResAuto) {
                 llResVolantesContainer.visibility = View.VISIBLE
             } else {
@@ -4675,6 +4680,7 @@ class MainActivity : AppCompatActivity() {
             if (sec.id.lowercase() in listOf("minicine", "autitos", "just_dance") ||
                 sec.nombre.lowercase() in listOf("minicine", "autitos", "volantes", "just dance")) continue
             val rb = RadioButton(this).apply {
+                id = View.generateViewId()
                 text = "${sec.icono} ${sec.nombre}"
                 tag = sec.nombre
                 setTextColor(Color.WHITE)
@@ -4801,7 +4807,7 @@ class MainActivity : AppCompatActivity() {
                     for (i in 0 until rgResTipo.childCount) {
                         val child = rgResTipo.getChildAt(i)
                         if (child is RadioButton && child.tag?.toString()?.equals(reservaExistente.tipoSala, ignoreCase = true) == true) {
-                            child.isChecked = true
+                            rgResTipo.check(child.id)
                             checkedCustom = true
                             break
                         }
@@ -4809,6 +4815,8 @@ class MainActivity : AppCompatActivity() {
                     if (!checkedCustom) rbResCine.isChecked = true
                 }
             }
+
+            etResDuracion.visibility = if (rbResCine.isChecked) View.GONE else View.VISIBLE
 
             when {
                 reservaExistente.metodoPagoAdelanto.startsWith("Mixto", ignoreCase = true) -> rbResPagoMixto.isChecked = true
@@ -4822,7 +4830,7 @@ class MainActivity : AppCompatActivity() {
         btnResGuardar.setOnClickListener {
             val nombre = etResNombre.text.toString().trim()
             val celular = etResCelular.text.toString().trim()
-            val duracion = etResDuracion.text.toString().trim()
+            val duracion = if (rbResCine.isChecked) reservaExistente?.duracion.orEmpty() else etResDuracion.text.toString().trim()
             val adelanto = etResAdelanto.text.toString().trim()
             val volantes = etResVolantes.text.toString().toIntOrNull() ?: 1
 
@@ -4863,7 +4871,7 @@ class MainActivity : AppCompatActivity() {
                 reservaExistente.adelanto = adelanto
                 reservaExistente.metodoPagoAdelanto = metodo
                 reservaExistente.cantidadVolantes = volantes
-                reservaExistente.comprobanteUri = rutaComprobanteReserva
+                reservaExistente.comprobanteUri = if (metodo == "Efectivo") null else rutaComprobanteReserva
 
                 database.child("reservas").child(reservaExistente.idFirebase).setValue(reservaExistente)
                 Toast.makeText(this, "Reserva actualizada", Toast.LENGTH_SHORT).show()
@@ -4880,7 +4888,7 @@ class MainActivity : AppCompatActivity() {
                     adelanto = adelanto,
                     metodoPagoAdelanto = metodo,
                     cantidadVolantes = volantes,
-                    comprobanteUri = rutaComprobanteReserva,
+                    comprobanteUri = if (metodo == "Efectivo") null else rutaComprobanteReserva,
                     asistio = false
                 )
                 database.child("reservas").child(key).setValue(nuevaReserva)

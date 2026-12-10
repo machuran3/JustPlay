@@ -1,7 +1,5 @@
 package com.justplay.pos.ui.components
 
-import androidx.compose.foundation.HorizontalScrollbar
-import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,36 +8,25 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.input.pointer.onPointerEvent
 import com.justplay.pos.core.models.Reservation
 import com.justplay.pos.core.models.Room
 import com.justplay.pos.core.models.RoomState
 import com.justplay.pos.core.models.SessionRecord
 import com.justplay.pos.services.ReservationScheduleAllocator
 import com.justplay.pos.ui.theme.*
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -52,10 +39,8 @@ fun ScheduleDashboardPanel(
     records: List<SessionRecord> = emptyList(),
     selectedDate: String,
     categoryFilter: String,
-    viewMode: String,
     onDateChange: (String) -> Unit,
     onCategoryFilterChange: (String) -> Unit,
-    onViewModeChange: (String) -> Unit,
     onRoomClick: (Room) -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -205,7 +190,7 @@ fun ScheduleDashboardPanel(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.CalendarToday, contentDescription = null, tint = AccentLime, modifier = Modifier.size(20.dp))
                         Text(
-                            text = "TABLERO DE HORARIOS Y RESERVAS",
+                            text = "SALAS POR HORA DE SALIDA",
                             color = Color.White,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -214,30 +199,6 @@ fun ScheduleDashboardPanel(
 
                     // Selector de Vista, Botón Excel y Botón Refrescar
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconButton(
-                                onClick = { onViewModeChange("GRID") },
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = if (viewMode == "GRID") AccentGreen else CardDark,
-                                    contentColor = if (viewMode == "GRID") Color.Black else TextPrimary
-                                ),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.GridView, contentDescription = "Cuadrícula Excel", modifier = Modifier.size(18.dp))
-                            }
-
-                            IconButton(
-                                onClick = { onViewModeChange("TABLE") },
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = if (viewMode == "TABLE") AccentGreen else CardDark,
-                                    contentColor = if (viewMode == "TABLE") Color.Black else TextPrimary
-                                ),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.TableRows, contentDescription = "Tabla Resumen", modifier = Modifier.size(18.dp))
-                            }
-                        }
-
                         Button(
                             onClick = {
                                 try {
@@ -478,840 +439,370 @@ fun ScheduleDashboardPanel(
             )
         }
 
-        // 3. Contenido Principal: Cuadrícula Horario Tipo Excel O Tabla Resumen
+        // 3. Contenido Principal: Lista Ordenada de Salas (Pronta a salir -> Última) + Reservas al lado
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = SurfaceDark,
             border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            if (viewMode == "GRID") {
-                ScheduleExcelGridView(
-                    rooms = filteredRooms,
-                    reservations = filteredReservations,
-                    records = filteredRecords,
-                    categoryFilter = categoryFilter,
-                    isToday = currentDateStr == todayStr,
-                    isAllDates = isAllDates,
-                    reservationAssignments = reservationAssignments,
-                    onRoomClick = onRoomClick
-                )
-            } else {
-                ScheduleTableView(
-                    rooms = filteredRooms,
-                    reservations = filteredReservations,
-                    records = filteredRecords,
-                    reservationAssignments = reservationAssignments,
-                    onRoomClick = onRoomClick
-                )
-            }
+            ScheduleExitOrderListView(
+                rooms = filteredRooms,
+                reservations = filteredReservations,
+                isAllDates = isAllDates,
+                today = todayStr,
+                reservationAssignments = reservationAssignments,
+                onRoomClick = onRoomClick
+            )
         }
     }
 }
 
 /**
- * 📊 Cuadrícula Horario Visual Tipo Excel con Despliegue Vertical
- * Filas: Intervalos de Horas (10:00 a 22:00)
- * Bloques organizados verticalmente por categoría para visualización completa sin scroll horizontal.
+ * 📋 Lista de Salas ordenadas desde la más pronta a salir hasta la última,
+ * mostrando al lado la(s) reserva(s) próxima(s) asignada(s).
+ * Ejemplo: Sala 12: 16:40 -> Juan (16:00)
  */
 @Composable
-private fun ScheduleExcelGridView(
+private fun ScheduleExitOrderListView(
     rooms: List<Room>,
     reservations: List<Reservation>,
-    records: List<SessionRecord>,
-    categoryFilter: String,
-    isToday: Boolean,
     isAllDates: Boolean,
+    today: String,
     reservationAssignments: Map<String, List<Int>>,
     onRoomClick: (Room) -> Unit
 ) {
-    val scrollVertical = rememberScrollState()
-
-    var showFull24h by remember { mutableStateOf(false) }
-
-    val hourSlots = remember(reservations, records, showFull24h) {
-        if (showFull24h) {
-            (0..23).map { h ->
-                val start = String.format("%02d:00", h)
-                val end = String.format("%02d:00", (h + 1) % 24)
-                h to "$start - $end"
-            }
-        } else {
-            var minHour = 10
-            var maxHour = 21
-
-            reservations.forEach { res ->
-                val hStart = res.horaProgramada.trim().take(5).split(":").getOrNull(0)?.toIntOrNull()
-                if (hStart != null && hStart in 0..23) {
-                    if (hStart < minHour) minHour = hStart
-                    if (hStart > maxHour) maxHour = hStart
-                }
-                val hEnd = res.calcularHoraFin().take(5).split(":").getOrNull(0)?.toIntOrNull()
-                if (hEnd != null && hEnd in 0..23) {
-                    if (hEnd > maxHour) maxHour = hEnd
-                }
-            }
-            records.forEach { rec ->
-                val startMin = rec.extraerHoraInicioMinutos()
-                if (startMin != null) {
-                    val hStart = (startMin / 60).coerceIn(0, 23)
-                    if (hStart < minHour) minHour = hStart
-                    if (hStart > maxHour) maxHour = hStart
-                    val hEnd = ((startMin + rec.parsearDuracionMinutos()) / 60).coerceIn(0, 23)
-                    if (hEnd > maxHour) maxHour = hEnd
-                }
-            }
-
-            (minHour..maxHour).map { h ->
-                val start = String.format("%02d:00", h)
-                val end = String.format("%02d:00", (h + 1) % 24)
-                h to "$start - $end"
+    fun roomExitSortKey(room: Room): Long {
+        if (room.estado != RoomState.OCUPADA) return Long.MAX_VALUE
+        val end = room.endTimeMillis
+        if (end != null && end > 0L) return end
+        val horaFin = room.horaFinProgramada
+        if (!horaFin.isNullOrBlank() && horaFin != "Libre" && horaFin != "Tiempo por asignar") {
+            val mins = parseTimeToMinutes(horaFin)
+            if (mins != null) {
+                val cal = Calendar.getInstance()
+                cal.set(Calendar.HOUR_OF_DAY, mins / 60)
+                cal.set(Calendar.MINUTE, mins % 60)
+                cal.set(Calendar.SECOND, 0)
+                return cal.timeInMillis
             }
         }
+        return Long.MAX_VALUE - 1L // Ocupada con "Tiempo por asignar"
     }
 
-    val minicines = remember(rooms) { rooms.filter { it.categoria == "Minicine" } }
-    val volantes = remember(rooms) { rooms.filter { it.categoria == "Autitos" } }
-    val justDance = remember(rooms) { rooms.filter { it.categoria == "Just Dance" } }
+    val occupiedOrdered = remember(rooms) {
+        rooms.filter { it.estado == RoomState.OCUPADA }
+            .sortedBy { roomExitSortKey(it) }
+    }
+    val otherRooms = remember(rooms) {
+        rooms.filter { it.estado != RoomState.OCUPADA }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(10.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(end = 14.dp)
-                .verticalScroll(scrollVertical)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Horario: ${hourSlots.firstOrNull()?.second?.take(5) ?: "10:00"} a ${hourSlots.lastOrNull()?.second?.takeLast(5) ?: "22:00"} (${hourSlots.size} hrs)",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (showFull24h) AccentLime.copy(alpha = 0.2f) else CardDark,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (showFull24h) AccentLime else BorderDark),
-                    modifier = Modifier.clickable { showFull24h = !showFull24h }
-                ) {
-                    Text(
-                        text = if (showFull24h) "🕒 Vista 24h ✓" else "🕒 Ver 24 Horas",
-                        color = if (showFull24h) AccentLime else TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-            when (categoryFilter) {
-                "MINICINE" -> {
-                    CategoryScheduleGrid(
-                        categoryTitle = "SALAS DE MINICINE",
-                        categoryIcon = "🎬",
-                        categoryBadgeColor = Color(0xFF90CAF9),
-                        categoryBadgeBg = Color(0xFF162544),
-                        categoryRooms = minicines,
-                        reservations = reservations,
-                        records = records,
-                        hourSlots = hourSlots,
-                        isToday = isToday,
-                        isAllDates = isAllDates,
-                        reservationAssignments = reservationAssignments,
-                        onRoomClick = onRoomClick
-                    )
-                }
-                "VOLANTES" -> {
-                    CategoryScheduleGrid(
-                        categoryTitle = "SIMULADORES Y VOLANTES",
-                        categoryIcon = "🏎️",
-                        categoryBadgeColor = WarningYellow,
-                        categoryBadgeBg = Color(0xFF332211),
-                        categoryRooms = volantes,
-                        reservations = reservations,
-                        records = records,
-                        hourSlots = hourSlots,
-                        isToday = isToday,
-                        isAllDates = isAllDates,
-                        reservationAssignments = reservationAssignments,
-                        onRoomClick = onRoomClick
-                    )
-                }
-                "JUST_DANCE" -> {
-                    CategoryScheduleGrid(
-                        categoryTitle = "SALAS DE JUST DANCE",
-                        categoryIcon = "💃",
-                        categoryBadgeColor = Color(0xFFF48FB1),
-                        categoryBadgeBg = Color(0xFF33142B),
-                        categoryRooms = justDance,
-                        reservations = reservations,
-                        records = records,
-                        hourSlots = hourSlots,
-                        isToday = isToday,
-                        isAllDates = isAllDates,
-                        reservationAssignments = reservationAssignments,
-                        onRoomClick = onRoomClick
-                    )
-                }
-                else -> { // "TODOS" - Despliegue vertical ordenado de todas las categorías
-                    if (minicines.isNotEmpty()) {
-                        CategoryScheduleGrid(
-                            categoryTitle = "SALAS DE MINICINE",
-                            categoryIcon = "🎬",
-                            categoryBadgeColor = Color(0xFF90CAF9),
-                            categoryBadgeBg = Color(0xFF162544),
-                            categoryRooms = minicines,
-                            reservations = reservations,
-                            records = records,
-                            hourSlots = hourSlots,
-                            isToday = isToday,
-                            isAllDates = isAllDates,
-                            reservationAssignments = reservationAssignments,
-                            onRoomClick = onRoomClick
-                        )
-                    }
-
-                    if (volantes.isNotEmpty()) {
-                        CategoryScheduleGrid(
-                            categoryTitle = "SIMULADORES Y VOLANTES",
-                            categoryIcon = "🏎️",
-                            categoryBadgeColor = WarningYellow,
-                            categoryBadgeBg = Color(0xFF332211),
-                            categoryRooms = volantes,
-                            reservations = reservations,
-                            records = records,
-                            hourSlots = hourSlots,
-                            isToday = isToday,
-                            isAllDates = isAllDates,
-                            reservationAssignments = reservationAssignments,
-                            onRoomClick = onRoomClick
-                        )
-                    }
-
-                    if (justDance.isNotEmpty()) {
-                        CategoryScheduleGrid(
-                            categoryTitle = "SALAS DE JUST DANCE",
-                            categoryIcon = "💃",
-                            categoryBadgeColor = Color(0xFFF48FB1),
-                            categoryBadgeBg = Color(0xFF33142B),
-                            categoryRooms = justDance,
-                            reservations = reservations,
-                            records = records,
-                            hourSlots = hourSlots,
-                            isToday = isToday,
-                            isAllDates = isAllDates,
-                            reservationAssignments = reservationAssignments,
-                            onRoomClick = onRoomClick
-                        )
-                    }
-                }
-            }
-        }
-
-        VerticalScrollbar(
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-            adapter = rememberScrollbarAdapter(scrollVertical)
+    val sortedReservations = remember(reservations) {
+        reservations.sortedWith(
+            compareBy(
+                { normalizeDate(it.fecha) },
+                { parseTimeToMinutes(it.horaProgramada) ?: Int.MAX_VALUE }
+            )
         )
     }
-}
 
-@Composable
-private fun CategoryScheduleGrid(
-    categoryTitle: String,
-    categoryIcon: String,
-    categoryBadgeColor: Color,
-    categoryBadgeBg: Color,
-    categoryRooms: List<Room>,
-    reservations: List<Reservation>,
-    records: List<SessionRecord>,
-    hourSlots: List<Pair<Int, String>>,
-    isToday: Boolean,
-    isAllDates: Boolean = false,
-    reservationAssignments: Map<String, List<Int>> = emptyMap(),
-    onRoomClick: (Room) -> Unit
-) {
-    if (categoryRooms.isEmpty()) return
+    val pendingReservations = sortedReservations.filterNot { it.asistio }
+    val roomToReservations = mutableMapOf<Int, MutableList<Reservation>>()
+    val unmatched = mutableListOf<Reservation>()
+    val roomsById = rooms.associateBy { it.id }
+    for (reservation in pendingReservations) {
+        val assigned = reservationAssignments[reservation.idFirebase].orEmpty().mapNotNull(roomsById::get)
+        val category = assigned.firstOrNull()?.categoria ?: when {
+            reservation.tipoSala.contains("cine", ignoreCase = true) ||
+                reservation.tipoSala.startsWith("Sala", ignoreCase = true) -> "Minicine"
+            reservation.tipoSala.contains("car", ignoreCase = true) ||
+                reservation.tipoSala.contains("volante", ignoreCase = true) -> "Autitos"
+            reservation.tipoSala.equals("JustDance", ignoreCase = true) -> "Just Dance"
+            else -> reservation.tipoSala
+        }
+        val exits = occupiedOrdered.filter {
+            it.categoria.equals(category, ignoreCase = true) && roomExitSortKey(it) < Long.MAX_VALUE - 1
+        }
+        val isToday = reservation.fecha.isBlank() || normalizeDate(reservation.fecha) == today
+        val pickByExit = isToday && reservation.tipoSala.none { it.isDigit() } && reservation.cantidadVolantes <= 1
+        val nearest = if (pickByExit) {
+            exits.firstOrNull { it.id !in roomToReservations } ?: exits.firstOrNull()
+        } else null
+        val targets = if (nearest == null) assigned else listOf(nearest)
+        if (targets.isEmpty()) unmatched.add(reservation)
+        for (room in targets) roomToReservations.getOrPut(room.id) { mutableListOf() }.add(reservation)
+    }
 
-    val headerTimeWidth = 100.dp
-    val minRoomColWidth = 135.dp
-    val scrollHorizontal = rememberScrollState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 16.dp)
-            .background(Color(0xFF141724), RoundedCornerShape(10.dp))
-            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-            .padding(10.dp)
-    ) {
-        // Banner de Categoría
+    Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+        // Cabecera informativa
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(categoryBadgeBg, RoundedCornerShape(8.dp))
-                .border(1.dp, categoryBadgeColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .background(Color(0xFF1E2337), RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(categoryIcon, fontSize = 16.sp)
-                Text(
-                    text = "$categoryTitle (${categoryRooms.size})",
-                    color = categoryBadgeColor,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            }
-            Text(
-                text = "${categoryRooms.count { it.estado == RoomState.OCUPADA }} en sesión activa",
-                color = AccentLime,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Text("SALA / RECURSO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+            Text("HORA SALIDA / ESTADO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
+            Text("CLIENTE ACTUAL", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+            Text("➔  PRÓXIMA RESERVA ASIGNADA", color = Color(0xFF64B5F6), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(2f))
         }
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val availableWidth = maxWidth
-            val totalRequiredWidth = headerTimeWidth + (minRoomColWidth * categoryRooms.size)
-            val needsHorizontalScroll = totalRequiredWidth > availableWidth
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (occupiedOrdered.isEmpty() && otherRooms.isEmpty()) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Text("No hay salas configuradas en esta categoría.", color = TextSecondary, fontSize = 13.sp)
+                    }
+                }
+            }
 
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (needsHorizontalScroll) Modifier.horizontalScroll(scrollHorizontal)
-                            else Modifier
-                        )
-                ) {
-                    Column(
-                        modifier = if (needsHorizontalScroll) Modifier.width(totalRequiredWidth) else Modifier.fillMaxWidth()
+            if (occupiedOrdered.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "⏱️ SALAS POR LIBERARSE (De la más pronta a salir hasta la última)",
+                        color = AccentGreen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
+
+                items(occupiedOrdered, key = { "occ_${it.id}" }) { room ->
+                    val pairedRes = roomToReservations[room.id].orEmpty()
+                    val catIcon = when (room.categoria) {
+                        "Minicine" -> "🎬"
+                        "Autitos" -> "🏎️"
+                        "Just Dance" -> "💃"
+                        else -> "🎮"
+                    }
+                    val exitTimeStr = room.obtenerHoraSalidaFormateada()
+                    val remStr = room.formatearTiempoRestante()
+                    val hasPaired = pairedRes.isNotEmpty()
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (hasPaired) Color(0xFF152538) else Color(0xFF14291D),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (hasPaired) Color(0xFF42A5F5) else AccentGreen.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onRoomClick(room) }
                     ) {
-                        // Encabezado de Columnas (Horario + Salas distribuidas al 100% de ancho o con ancho mínimo garantizado)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF1E2337), RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                .border(1.dp, BorderDark, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(headerTimeWidth)
-                                    .height(40.dp)
-                                    .background(Color(0xFF141724))
-                                    .border(0.5.dp, BorderDark)
-                                    .padding(4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("⏰ HORARIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            categoryRooms.forEach { room ->
-                                val titleColor = when (room.categoria) {
-                                    "Minicine" -> Color.White
-                                    "Autitos" -> WarningYellow
-                                    else -> Color(0xFFF48FB1)
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .then(
-                                            if (needsHorizontalScroll) Modifier.width(minRoomColWidth)
-                                            else Modifier.weight(1f)
-                                        )
-                                        .height(40.dp)
-                                        .background(Color(0xFF1A2138))
-                                        .border(0.5.dp, BorderDark)
-                                        .clickable { onRoomClick(room) }
-                                        .padding(4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                            // 1. Sala
+                            Column(modifier = Modifier.weight(1.1f)) {
+                                Text(
+                                    text = "$catIcon ${room.nombre}",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                if (room.categoria == "Minicine" && !room.pelicula.isNullOrBlank()) {
                                     Text(
-                                        text = "$categoryIcon ${room.nombre}",
-                                        color = titleColor,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        // Filas por cada intervalo de hora (10:00 a 22:00)
-                        hourSlots.forEach { (hourInt, hourRange) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(0.5.dp, Color(0xFF262A3D))
-                            ) {
-                                // Celda de Hora
-                                Box(
-                                    modifier = Modifier
-                                        .width(headerTimeWidth)
-                                        .height(72.dp)
-                                        .background(Color(0xFF161826))
-                                        .border(0.5.dp, BorderDark)
-                                        .padding(4.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = hourRange,
+                                        text = room.pelicula,
                                         color = TextSecondary,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-
-                                // Celdas de cada sala
-                                categoryRooms.forEach { room ->
-                                    val isOccupiedInSlot = isRoomOccupiedInHourSlot(room, hourInt, isToday)
-                                    val matchingFinishedRecords = records.filter { rec ->
-                                        isRecordInHourSlot(rec, room, categoryRooms, hourInt)
-                                    }
-                                    val matchingReservations = reservations.filter { res ->
-                                        isReservationInHourSlot(res, room, categoryRooms, hourInt, reservationAssignments)
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .then(
-                                                if (needsHorizontalScroll) Modifier.width(minRoomColWidth)
-                                                else Modifier.weight(1f)
-                                            )
-                                            .height(72.dp)
-                            .background(
-                                when {
-                                    isOccupiedInSlot -> Color(0xFF143322)
-                                    matchingFinishedRecords.isNotEmpty() -> Color(0xFF1B2332)
-                                    matchingReservations.isNotEmpty() -> Color(0xFF132B45)
-                                    else -> CardDark.copy(alpha = 0.5f)
-                                }
-                            )
-                            .border(
-                                0.5.dp,
-                                when {
-                                    isOccupiedInSlot -> AccentGreen
-                                    matchingFinishedRecords.isNotEmpty() -> Color(0xFF4A5568)
-                                    matchingReservations.isNotEmpty() -> Color(0xFF42A5F5)
-                                    else -> BorderDark
-                                }
-                            )
-                            .clickable { onRoomClick(room) }
-                            .padding(4.dp)
-                    ) {
-                        when {
-                            isOccupiedInSlot -> {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "🟢 EN VIVO",
-                                            color = AccentGreen,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                        Text(
-                                            text = "🏁 ${room.obtenerHoraSalidaFormateada()}",
-                                            color = AccentLime,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-
-                                    Text(
-                                        text = "👤 ${room.cliente ?: "Cliente"}",
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-
-                                    if (!room.pelicula.isNullOrBlank()) {
-                                        Text(
-                                            text = "🎬 ${room.pelicula}",
-                                            color = TextSecondary,
-                                            fontSize = 9.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    } else if (room.categoria == "Autitos") {
-                                        Text("🏎️ Volantes en uso", color = WarningYellow, fontSize = 9.sp)
-                                    }
                                 }
                             }
 
-                            matchingFinishedRecords.isNotEmpty() -> {
-                                val rec = matchingFinishedRecords.first()
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "🏁 FINALIZADA",
-                                            color = Color(0xFFA0AEC0),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                        Text(
-                                            text = rec.formatearRangoHorario().ifBlank { "${rec.parsearDuracionMinutos()}m" },
-                                            color = Color(0xFFCBD5E0),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                            // 2. Hora de Salida
+                            Column(modifier = Modifier.weight(1.2f)) {
+                                Text(
+                                    text = "🏁 $exitTimeStr",
+                                    color = AccentLime,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = if (remStr == "Tiempo por asignar") "⏳ Sin hora fija" else "Resta: $remStr",
+                                    color = if (remStr.contains("Finalizado")) AlertRed else TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
 
+                            // 3. Cliente Actual
+                            Column(modifier = Modifier.weight(1.1f)) {
+                                Text(
+                                    text = "👤 ${room.cliente?.ifBlank { "Cliente" } ?: "Cliente"}",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            // 4. Próxima Reserva al lado (ej: -> 16:00 Juan)
+                            Column(
+                                modifier = Modifier.weight(2f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (pairedRes.isEmpty()) {
                                     Text(
-                                        text = "👤 ${rec.cliente.ifBlank { "Cliente" }}",
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = "Libre después de salir",
+                                        color = Color(0xFF6B7280),
+                                        fontSize = 11.sp
                                     )
-
-                                    if (!rec.peliculaJuego.isNullOrBlank()) {
-                                        Text(
-                                            text = "🎬 ${rec.peliculaJuego}",
-                                            color = TextSecondary,
-                                            fontSize = 9.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "💰 ${rec.totalCobrado} Bs",
-                                            color = AccentLime.copy(alpha = 0.85f),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            matchingReservations.isNotEmpty() -> {
-                                val res = matchingReservations.first()
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                } else {
+                                    pairedRes.forEach { res ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xFF1E3A5F),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF64B5F6).copy(alpha = 0.6f))
                                         ) {
-                                            Text(
-                                                text = if (isAllDates && res.fecha.isNotBlank()) "📅 ${res.fecha.take(5)}" else "📅 RESERVA",
-                                                color = Color(0xFF64B5F6),
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            if (matchingReservations.size > 1) {
-                                                Surface(
-                                                    shape = RoundedCornerShape(4.dp),
-                                                    color = Color(0xFFE53935).copy(alpha = 0.85f)
-                                                ) {
-                                                    Text(
-                                                        text = "+${matchingReservations.size - 1}",
-                                                        color = Color.White,
-                                                        fontSize = 8.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
-                                                    )
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val datePrefix = if (isAllDates && res.fecha.isNotBlank()) "${res.fecha.take(5)} " else ""
+                                                Text(
+                                                    text = "➔ ${datePrefix}${res.horaProgramada}  |  👤 ${res.nombre}",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    if (res.cantidadVolantes > 1) {
+                                                        Text("🏎️ ${res.cantidadVolantes}", color = WarningYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                    if (res.adelanto.isNotBlank()) {
+                                                        Text("💰 ${res.adelanto} Bs", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    }
                                                 }
                                             }
                                         }
-                                        Text(
-                                            text = "${res.horaProgramada} - ${res.calcularHoraFin()}",
-                                            color = Color(0xFFBBDEFB),
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
-                                    Text(
-                                        text = "👤 ${res.nombre}",
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+            if (otherRooms.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "OTRAS SALAS (${otherRooms.size})",
+                        color = AccentLime,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        if (res.cantidadVolantes > 1 || res.tipoSala.contains("Aut", ignoreCase = true) || res.tipoSala.contains("Volante", ignoreCase = true)) {
-                                            Text("🏎️ ${res.cantidadVolantes} vol.", color = WarningYellow, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        if (res.adelanto.isNotBlank()) {
-                                            Text("💰 ${res.adelanto} Bs", color = AccentLime, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                items(otherRooms, key = { "avail_${it.id}" }) { room ->
+                    val pairedRes = roomToReservations[room.id].orEmpty()
+                    val catIcon = when (room.categoria) {
+                        "Minicine" -> "🎬"
+                        "Autitos" -> "🏎️"
+                        "Just Dance" -> "💃"
+                        else -> "🎮"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CardDark,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (pairedRes.isNotEmpty()) Color(0xFF42A5F5) else BorderDark
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onRoomClick(room) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("$catIcon ${room.nombre}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+                            val available = room.estado == RoomState.DISPONIBLE
+                            Text(
+                                if (available) "Disponible" else "Reservada",
+                                color = if (available) AccentGreen else WarningYellow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1.2f)
+                            )
+                            Text("-", color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1.1f))
+                            Column(modifier = Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (pairedRes.isEmpty()) {
+                                    Text("Sin reservas próximas", color = TextMuted, fontSize = 11.sp)
+                                } else {
+                                    pairedRes.forEach { res ->
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xFF1E3A5F),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF64B5F6).copy(alpha = 0.6f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val datePrefix = if (isAllDates && res.fecha.isNotBlank()) "${res.fecha.take(5)} " else ""
+                                                Text(
+                                                    text = "➔ ${datePrefix}${res.horaProgramada}  |  👤 ${res.nombre}",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (res.adelanto.isNotBlank()) {
+                                                    Text("💰 ${res.adelanto} Bs", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
-
-                        else -> {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Libre", color = Color(0xFF555A70), fontSize = 10.sp)
-                            }
                         }
                     }
                 }
             }
-        }
-
-        if (needsHorizontalScroll) {
-            HorizontalScrollbar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                adapter = rememberScrollbarAdapter(scrollHorizontal)
-            )
-        }
-    }
-}
-}
-}
-}
-}
-}
-
-
-
-
-/**
- * 📋 Vista de Tabla Resumen Detallada
- */
-@Composable
-private fun ScheduleTableView(
-    rooms: List<Room>,
-    reservations: List<Reservation>,
-    records: List<SessionRecord> = emptyList(),
-    reservationAssignments: Map<String, List<Int>> = emptyMap(),
-    onRoomClick: (Room) -> Unit
-) {
-    val scrollHorizontal = rememberScrollState()
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-        val availableWidth = maxWidth
-        val minTableWidth = 800.dp
-        val needsHorizontalScroll = availableWidth < minTableWidth
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (needsHorizontalScroll) Modifier.horizontalScroll(scrollHorizontal)
-                    else Modifier
-                )
-                .then(
-                    if (needsHorizontalScroll) Modifier.width(minTableWidth)
-                    else Modifier.fillMaxWidth()
-                )
-        ) {
-            // Cabecera de la Tabla
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF1E2337), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("RECURSO / SALA", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-                Text("ESTADO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("CLIENTE", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-                Text("HORA INICIO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("HORA SALIDA / FIN", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                Text("VOLANTES / DETALLES", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
-                Text("COBRO / ADELANTO", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-            }
-
-        fun extractRoomNumber(name: String, id: Int): Int {
-            val num = Regex("""\d+""").find(name)?.value?.toIntOrNull()
-            return num ?: id
-        }
-
-        val occupiedRooms = rooms.filter { it.estado == RoomState.OCUPADA }
-            .sortedWith(compareBy({ extractRoomNumber(it.nombre, it.id) }, { it.id }))
-
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            // 1. Sesiones Activas en Vivo
-            if (occupiedRooms.isNotEmpty()) {
+            if (unmatched.isNotEmpty()) {
                 item {
+                    Text("Reservas sin sala sugerida", color = AccentLime, fontWeight = FontWeight.Bold)
+                }
+                items(unmatched) { reservation ->
                     Text(
-                        text = "🟢 SESIONES ACTIVAS EN VIVO (${occupiedRooms.size})",
-                        color = AccentGreen,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
+                        "${reservation.fecha} · ${reservation.horaProgramada} · ${reservation.nombre} (${reservation.tipoSala})",
+                        color = TextSecondary
                     )
                 }
-
-                items(occupiedRooms) { room ->
-                    val icon = when (room.categoria) {
-                        "Minicine" -> "🎬"
-                        "Autitos" -> "🏎️"
-                        else -> "💃"
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF14291D),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AccentGreen.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                            .clickable { onRoomClick(room) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("$icon ${room.nombre}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-                            Text("🟢 En Vivo", color = AccentGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(room.cliente ?: "N/A", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text(room.obtenerHoraInicioFormateada(), color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Text("🏁 ${room.obtenerHoraSalidaFormateada()} (${room.formatearTiempoRestante()})", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                            Text(room.pelicula ?: if (room.categoria == "Autitos") "Volantes" else "N/A", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text("${room.precioCobrado} Bs (${room.metodoPago})", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-                        }
-                    }
-                }
             }
 
-            // 2. Reservas Programadas
-            item {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "📅 RESERVAS PROGRAMADAS (${reservations.size})",
-                    color = Color(0xFF64B5F6),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
-                )
-            }
-
-            if (reservations.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(14.dp), contentAlignment = Alignment.Center) {
-                        Text("No hay reservas programadas para la fecha seleccionada.", color = TextSecondary, fontSize = 12.sp)
-                    }
-                }
-            } else {
-                items(reservations) { res ->
-                    val assignedIds = reservationAssignments[res.idFirebase] ?: emptyList()
-                    val assignedNames = if (assignedIds.isNotEmpty()) {
-                        rooms.filter { it.id in assignedIds }.joinToString(", ") { it.nombre }
-                    } else null
-
-                    val roomTitle = when {
-                        !assignedNames.isNullOrBlank() && !res.tipoSala.contains(assignedNames, ignoreCase = true) ->
-                            "${res.tipoSala.ifBlank { "Sala" }} ($assignedNames)"
-                        res.tipoSala.isNotBlank() -> res.tipoSala
-                        else -> "Sala General"
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF132233),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E88E5).copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(roomTitle, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-                            Text("📅 ${if (res.fecha.isNotBlank()) res.fecha else "Reserva"}", color = Color(0xFF64B5F6), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text("${res.nombre} (${res.celular})", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text(res.horaProgramada, color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Text("🏁 ${res.calcularHoraFin()} (${res.duracion})", color = Color(0xFFBBDEFB), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                            val volanteTxt = if (res.cantidadVolantes > 1 || res.tipoSala.contains("Aut", ignoreCase = true) || res.tipoSala.contains("Volante", ignoreCase = true)) "🏎️ ${res.cantidadVolantes} Volantes" else "Estándar"
-                            Text(volanteTxt, color = WarningYellow, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text("Adelanto: ${res.adelanto.ifBlank { "0" }} Bs", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-                        }
-                    }
-                }
-            }
-
-            // 3. Historial de Sesiones Finalizadas del Día
-            if (records.isNotEmpty()) {
-                item {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "🏁 SESIONES FINALIZADAS DEL DÍA (${records.size})",
-                        color = Color(0xFFA0AEC0),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
-                    )
-                }
-
-                items(records) { rec ->
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF1A1F2C),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B4252)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 3.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(rec.nombreElemento.ifBlank { "Sala" }, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.3f))
-                            Text("🏁 Finalizada", color = Color(0xFFA0AEC0), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            Text(rec.cliente.ifBlank { "Cliente" }, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text(rec.formatearRangoHorario().substringBefore("-").trim().ifBlank { rec.fechaHora.takeLast(5) }, color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Text("🏁 ${rec.formatearRangoHorario().substringAfter("-", "").trim().ifBlank { "${rec.parsearDuracionMinutos()} min" }}", color = Color(0xFFCBD5E0), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
-                            Text(rec.peliculaJuego?.ifBlank { "Sesión completada" } ?: "Sesión completada", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.weight(1.4f))
-                            Text("${rec.totalCobrado} Bs (${rec.metodoPago})", color = AccentLime.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        if (needsHorizontalScroll) {
-            HorizontalScrollbar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                adapter = rememberScrollbarAdapter(scrollHorizontal)
-            )
         }
     }
-}
 }
 
 private fun normalizeDate(dateStr: String?): String {
@@ -1345,215 +836,3 @@ private fun parseTimeToMinutes(timeStr: String?): Int? {
     val m = parts[1].toIntOrNull() ?: 0
     return h * 60 + m
 }
-
-private fun isRoomOccupiedInHourSlot(room: Room, hourInt: Int, isToday: Boolean): Boolean {
-    if (!isToday || room.estado != RoomState.OCUPADA) return false
-
-    val slotStartMin = hourInt * 60
-    val slotEndMin = (hourInt + 1) * 60
-
-    // 1. Determinar hora de fin en minutos (0..1439)
-    val endMin: Int? = when {
-        room.endTimeMillis != null && room.endTimeMillis > 0L -> {
-            val cal = Calendar.getInstance().apply { timeInMillis = room.endTimeMillis }
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        }
-        !room.horaFinProgramada.isNullOrBlank() && room.horaFinProgramada != "Libre" && room.horaFinProgramada != "Tiempo por asignar" -> {
-            parseTimeToMinutes(room.horaFinProgramada)
-        }
-        else -> null
-    }
-
-    // 2. Determinar hora de inicio en minutos (0..1439)
-    val startMin: Int? = when {
-        room.endTimeMillis != null && room.tiempoRestanteMillis != null && room.tiempoRestanteMillis > 0L -> {
-            val cal = Calendar.getInstance().apply { timeInMillis = room.endTimeMillis - room.tiempoRestanteMillis }
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        }
-        !room.horaReserva.isNullOrBlank() && room.horaReserva != "N/A" -> {
-            parseTimeToMinutes(room.horaReserva)
-        }
-        endMin != null -> {
-            maxOf(0, endMin - 60)
-        }
-        else -> null
-    }
-
-    if (startMin != null && endMin != null) {
-        val (effStart, effEnd) = if (endMin < startMin) {
-            startMin to (endMin + 1440)
-        } else {
-            startMin to endMin
-        }
-        val overlap = minOf(effEnd, slotEndMin) - maxOf(effStart, slotStartMin)
-        return overlap > 2
-    }
-
-    if (room.horaFinProgramada == "Libre" || room.horaFinProgramada == "Tiempo por asignar") {
-        val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return hourInt == currentHour
-    }
-
-    val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return hourInt == currentHour
-}
-
-private fun isReservationInHourSlot(
-    res: Reservation,
-    room: Room,
-    allRooms: List<Room>,
-    hourInt: Int,
-    reservationAssignments: Map<String, List<Int>> = emptyMap()
-): Boolean {
-    // 1. Validar si la reserva corresponde a esta sala
-    val assignedRooms = reservationAssignments[res.idFirebase]
-    val matchesRoom = if (assignedRooms != null) {
-        assignedRooms.contains(room.id)
-    } else {
-        val resType = res.tipoSala.trim().lowercase()
-        val roomName = room.nombre.trim().lowercase()
-
-        val isAutitosReservation = resType.contains("aut") || 
-                                   resType.contains("volante") || 
-                                   resType.contains("car") || 
-                                   resType.contains("simulador") || 
-                                   res.cantidadVolantes > 1
-        val isDanceReservation = resType.contains("dance")
-        val isMinicineReservation = resType.contains("cine") || 
-                                    resType.contains("sala") || 
-                                    (!isAutitosReservation && !isDanceReservation)
-
-        when {
-            // Coincidencia de texto directa
-            resType.isNotEmpty() && (resType == roomName || resType.contains(roomName) || roomName.contains(resType)) -> true
-
-            // Reserva de Autitos / Volantes
-            isAutitosReservation && room.categoria == "Autitos" -> {
-                val resDigits = resType.filter { it.isDigit() }
-                val roomDigits = roomName.filter { it.isDigit() }
-                if (resDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                    resDigits == roomDigits || resDigits == (room.id % 100).toString() || resDigits == room.id.toString()
-                } else {
-                    val autitosRooms = allRooms.filter { it.categoria == "Autitos" }.sortedBy { it.id }
-                    val carIndex = autitosRooms.indexOf(room)
-                    val requiredVolantes = if (res.cantidadVolantes > 0) res.cantidadVolantes else 1
-                    if (carIndex >= 0) carIndex < requiredVolantes else room.id in 101..(100 + requiredVolantes)
-                }
-            }
-
-            // Reserva de Just Dance
-            isDanceReservation && room.categoria == "Just Dance" -> {
-                val resDigits = resType.filter { it.isDigit() }
-                val roomDigits = roomName.filter { it.isDigit() }
-                if (resDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                    resDigits == roomDigits || resDigits == (room.id % 100).toString() || resDigits == room.id.toString()
-                } else {
-                    val danceRooms = allRooms.filter { it.categoria == "Just Dance" }.sortedBy { it.id }
-                    val danceIndex = danceRooms.indexOf(room)
-                    if (danceIndex >= 0) danceIndex == 0 else room.id >= 200
-                }
-            }
-
-            // Reserva de Minicine
-            isMinicineReservation && room.categoria == "Minicine" -> {
-                val resDigits = resType.filter { it.isDigit() }
-                val roomDigits = roomName.filter { it.isDigit() }
-                if (resDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                    resDigits == roomDigits || resDigits == (room.id % 100).toString() || resDigits == room.id.toString()
-                } else {
-                    val cineRooms = allRooms.filter { it.categoria == "Minicine" }.sortedBy { it.id }
-                    val cineIndex = cineRooms.indexOf(room)
-                    if (cineIndex >= 0) cineIndex == 0 else room.id == 1
-                }
-            }
-
-            else -> false
-        }
-    }
-
-    if (!matchesRoom) return false
-
-    // 2. Validar si el horario de la reserva solapa con este hourInt
-    val startMin = parseTimeToMinutes(res.horaProgramada) ?: return false
-    val durationMin = res.parseDurationMinutes()
-    val endMin = startMin + durationMin
-
-    val slotStartMin = hourInt * 60
-    val slotEndMin = (hourInt + 1) * 60
-
-    val overlap = minOf(endMin, slotEndMin) - maxOf(startMin, slotStartMin)
-    return overlap > 2
-}
-
-private fun isRecordInHourSlot(rec: SessionRecord, room: Room, allRooms: List<Room>, hourInt: Int): Boolean {
-    // 1. Validar si el registro corresponde a esta sala
-    val recRoom = rec.nombreElemento.trim().lowercase()
-    val roomName = room.nombre.trim().lowercase()
-
-    val isAutitosRecord = recRoom.contains("aut") || 
-                          recRoom.contains("volante") || 
-                          recRoom.contains("car") || 
-                          recRoom.contains("simulador") || 
-                          (rec.cantidadVolantes != null && rec.cantidadVolantes > 1)
-    val isDanceRecord = recRoom.contains("dance")
-    val isMinicineRecord = recRoom.contains("cine") || 
-                           recRoom.contains("sala") || 
-                           (!isAutitosRecord && !isDanceRecord)
-
-    val matchesRoom = when {
-        recRoom.isNotEmpty() && (recRoom == roomName || recRoom.contains(roomName) || roomName.contains(recRoom)) -> true
-
-        isAutitosRecord && room.categoria == "Autitos" -> {
-            val recDigits = recRoom.filter { it.isDigit() }
-            val roomDigits = roomName.filter { it.isDigit() }
-            if (recDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                recDigits == roomDigits || recDigits == (room.id % 100).toString() || recDigits == room.id.toString()
-            } else {
-                val autitosRooms = allRooms.filter { it.categoria == "Autitos" }.sortedBy { it.id }
-                val carIndex = autitosRooms.indexOf(room)
-                val requiredVolantes = rec.cantidadVolantes ?: 1
-                if (carIndex >= 0) carIndex < requiredVolantes else room.id in 101..(100 + requiredVolantes)
-            }
-        }
-
-        isDanceRecord && room.categoria == "Just Dance" -> {
-            val recDigits = recRoom.filter { it.isDigit() }
-            val roomDigits = roomName.filter { it.isDigit() }
-            if (recDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                recDigits == roomDigits || recDigits == (room.id % 100).toString() || recDigits == room.id.toString()
-            } else {
-                val danceRooms = allRooms.filter { it.categoria == "Just Dance" }.sortedBy { it.id }
-                val danceIndex = danceRooms.indexOf(room)
-                if (danceIndex >= 0) danceIndex == 0 else room.id >= 200
-            }
-        }
-
-        isMinicineRecord && room.categoria == "Minicine" -> {
-            val recDigits = recRoom.filter { it.isDigit() }
-            val roomDigits = roomName.filter { it.isDigit() }
-            if (recDigits.isNotEmpty() && roomDigits.isNotEmpty()) {
-                recDigits == roomDigits || recDigits == (room.id % 100).toString() || recDigits == room.id.toString()
-            } else {
-                val cineRooms = allRooms.filter { it.categoria == "Minicine" }.sortedBy { it.id }
-                val cineIndex = cineRooms.indexOf(room)
-                if (cineIndex >= 0) cineIndex == 0 else room.id == 1
-            }
-        }
-
-        else -> false
-    }
-
-    if (!matchesRoom) return false
-
-    // 2. Validar solapamiento horario
-    val startMin = rec.extraerHoraInicioMinutos() ?: return false
-    val durationMin = rec.parsearDuracionMinutos()
-    val endMin = startMin + durationMin
-
-    val slotStartMin = hourInt * 60
-    val slotEndMin = (hourInt + 1) * 60
-
-    val overlap = minOf(endMin, slotEndMin) - maxOf(startMin, slotStartMin)
-    return overlap > 2
-}
-

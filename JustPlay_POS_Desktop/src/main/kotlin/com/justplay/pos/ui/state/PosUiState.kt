@@ -62,7 +62,6 @@ data class PosUiState(
     // Tablero de Horarios / Cronograma Tipo Excel
     val scheduleSelectedDate: String = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date()),
     val scheduleCategoryFilter: String = "TODOS", // "TODOS", "MINICINE", "VOLANTES", "JUST_DANCE"
-    val scheduleViewMode: String = "GRID", // "GRID" (Cuadrícula Excel) o "TABLE" (Tabla Resumen)
 
     // Validación QR en tiempo real Móvil <-> PC (Venta Mostrador)
     val isWaitingQrValidation: Boolean = false,

@@ -18,7 +18,8 @@ data class RoomOrder(
     val nombre: String = "",
     val precioUnidad: Double = 0.0,
     val estaEntregado: Boolean = true,
-    val barcode: String = ""
+    val barcode: String = "",
+    val stockDescontado: Boolean = false
 ) {
     val subtotal: Double get() = cantidad * precioUnidad
 }

@@ -8,7 +8,8 @@ data class Pedido(
     var nombre: String = "",
     var precioUnidad: Double = 0.0,
     var estaEntregado: Boolean = false,
-    var barcode: String = ""
+    var barcode: String = "",
+    var stockDescontado: Boolean = false
 ) {
     fun subtotal(): Double = cantidad * precioUnidad
 }
@@ -142,7 +143,8 @@ data class RegistroEntry(
     var eliminadoPor: String? = null,
     var creadoPor: String? = null,
     var motivoEliminacion: String? = null,
-    var dispositivo: String? = null
+    var dispositivo: String? = null,
+    var pendienteInventario: Boolean = false
 ) {
     fun getEfectivoAmount(): Double {
         val cleanMetodo = metodoPago.trim().lowercase()

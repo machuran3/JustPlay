@@ -202,9 +202,7 @@ class DeviceSecurityService(
             "ipAddress" to ip,
             "lastHeartbeat" to now,
             "lastHeartbeatStr" to nowStr,
-            "estadoConexion" to "ONLINE",
-            "sessionToken" to identity.sessionToken,
-            "autorizado" to identity.isAuthorized
+            "enLineaPos" to true
         )
 
         val jsonBody = gson.toJson(payload).toRequestBody(jsonMediaType)
@@ -345,7 +343,7 @@ class DeviceSecurityService(
 
     private fun sendOfflineStatusSync() {
         try {
-            val payload = mapOf("estadoConexion" to "OFFLINE")
+            val payload = mapOf("enLineaPos" to false)
             val jsonBody = gson.toJson(payload).toRequestBody(jsonMediaType)
             val request = Request.Builder()
                 .url("$baseUrl/terminales_pos/${identity.deviceId}.json")

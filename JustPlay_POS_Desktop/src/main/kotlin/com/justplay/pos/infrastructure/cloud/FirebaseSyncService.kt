@@ -120,6 +120,15 @@ class FirebaseSyncService(
                 "eliminado" to false,
                 "cantidadVolantes" to 0
             )
+            when (prepararRegistroVenta(sale.id, payload)) {
+                EstadoVenta.CONFIRMADA -> {
+                    _syncStatusFlow.value = SyncStatus.ONLINE_SYNCED
+                    return@withContext true
+                }
+                EstadoVenta.PENDIENTE -> Unit
+                null -> error("No se pudo preparar la venta ${sale.id} en auditoría")
+            }
+
             // A legacy sale may already have reached Firebase before its local sync flag was saved.
             val legacyRecorded = if (sale.id.startsWith("VENTA_PC_V2_")) false else {
                 val previous = Request.Builder().url("$baseUrl/registros/${sale.id}.json").get().build()
@@ -138,7 +147,7 @@ class FirebaseSyncService(
 
             val records = mapOf(
                 "registros/${sale.id}" to payload,
-                "auditoria_registros/${sale.id}" to payload
+                "auditoria_registros/${sale.id}/pendienteInventario" to false
             )
             val request = Request.Builder().url("$baseUrl/.json")
                 .patch(gson.toJson(records).toRequestBody(jsonMediaType)).build()
@@ -150,6 +159,32 @@ class FirebaseSyncService(
             _syncStatusFlow.value = SyncStatus.OFFLINE_SAVED
             false
         }
+    }
+
+    private enum class EstadoVenta { PENDIENTE, CONFIRMADA }
+
+    private fun prepararRegistroVenta(id: String, venta: Map<String, Any?>): EstadoVenta? {
+        val url = "$baseUrl/auditoria_registros/$id.json"
+        repeat(6) {
+            val get = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+            val (etag, existente) = client.newCall(get).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val token = response.header("ETag") ?: return null
+                token to gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                    ?.takeUnless { it.isJsonNull }?.asJsonObject
+            }
+            if (existente != null) {
+                return if (existente.get("pendienteInventario")?.asBoolean == true) EstadoVenta.PENDIENTE
+                else EstadoVenta.CONFIRMADA
+            }
+            val pendiente = venta + ("pendienteInventario" to true)
+            val put = Request.Builder().url(url).header("if-match", etag)
+                .put(gson.toJson(pendiente).toRequestBody(jsonMediaType)).build()
+            val status = client.newCall(put).execute().use { it.code }
+            if (status in 200..299) return EstadoVenta.PENDIENTE
+            if (status != 412) return null
+        }
+        return null
     }
 
     override suspend fun emitQrValidationRequest(
@@ -290,7 +325,8 @@ class FirebaseSyncService(
             val url = "$baseUrl/productos_catalogo/${product.barcode}.json"
             val before = client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
-                gson.fromJson(response.body?.string(), com.google.gson.JsonObject::class.java)
+                gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                    ?.takeUnless { it.isJsonNull }?.asJsonObject
             }
             val stockBefore = (before?.get("stock_actual") ?: before?.get("currentStock"))?.asInt ?: 0
             val priceBefore = (before?.get("precio_unitario") ?: before?.get("unitPrice"))?.asDouble ?: 0.0
@@ -440,7 +476,8 @@ class FirebaseSyncService(
                 val (etag, node) = client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@withContext null
                     val token = response.header("ETag") ?: return@withContext null
-                    val data = gson.fromJson(response.body?.string(), com.google.gson.JsonObject::class.java)
+                    val data = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                        ?.takeUnless { it.isJsonNull }?.asJsonObject
                         ?: return@withContext null
                     token to data
                 }

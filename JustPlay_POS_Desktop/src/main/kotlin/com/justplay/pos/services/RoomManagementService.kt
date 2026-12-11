@@ -85,8 +85,8 @@ class RoomManagementService(
         return roomRepository.addOrderToRoom(roomId, order, shouldRegisterInVentas)
     }
 
-    suspend fun removeOrderFromRoom(roomId: Int, orderIndex: Int): Boolean {
-        return roomRepository.removeOrderFromRoom(roomId, orderIndex)
+    suspend fun removeOrderFromRoom(roomId: Int, orderId: String): Boolean {
+        return roomRepository.removeOrderFromRoom(roomId, orderId)
     }
 
     suspend fun updateRoomSession(

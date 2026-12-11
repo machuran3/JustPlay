@@ -309,7 +309,9 @@ class FirebaseRoomRepository(
                                 val nom = p["nombre"] as? String ?: ""
                                 val pre = (p["precioUnidad"] as? Number)?.toDouble() ?: 0.0
                                 val ent = p["estaEntregado"] as? Boolean ?: true
-                                pedidosList.add(RoomOrder(pId, cant, nom, pre, ent))
+                                val barcode = p["barcode"] as? String ?: ""
+                                val descontado = p["stockDescontado"] as? Boolean ?: false
+                                pedidosList.add(RoomOrder(pId, cant, nom, pre, ent, barcode, descontado))
                             }
                         }
                     } else if (rawPedidos is Map<*, *>) {
@@ -320,7 +322,9 @@ class FirebaseRoomRepository(
                                 val nom = p["nombre"] as? String ?: ""
                                 val pre = (p["precioUnidad"] as? Number)?.toDouble() ?: 0.0
                                 val ent = p["estaEntregado"] as? Boolean ?: true
-                                pedidosList.add(RoomOrder(pId, cant, nom, pre, ent))
+                                val barcode = p["barcode"] as? String ?: ""
+                                val descontado = p["stockDescontado"] as? Boolean ?: false
+                                pedidosList.add(RoomOrder(pId, cant, nom, pre, ent, barcode, descontado))
                             }
                         }
                     }
@@ -651,33 +655,61 @@ class FirebaseRoomRepository(
         }
     }
 
-    override suspend fun removeOrderFromRoom(roomId: Int, orderIndex: Int): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun removeOrderFromRoom(roomId: Int, orderId: String): Boolean = withContext(Dispatchers.IO) {
+        if (orderId.isBlank()) return@withContext false
+        val url = "$baseUrl/salas/$roomId/pedidos.json"
         try {
-            val currentRooms = fetchRooms()
-            val existing = currentRooms.find { it.id == roomId } ?: return@withContext false
-
-            if (orderIndex in existing.pedidos.indices) {
-                val order = existing.pedidos[orderIndex]
-                val updatedOrders = existing.pedidos.toMutableList()
-                updatedOrders.removeAt(orderIndex)
-                val updatedRoom = existing.copy(pedidos = updatedOrders)
-                val ok = updateRoom(updatedRoom)
-                if (ok) {
-                    if (order.idFirebase.isNotBlank()) {
-                        val deleteRequest = Request.Builder()
-                            .url("$baseUrl/registros/${order.idFirebase}.json")
-                            .delete()
-                            .build()
-                        client.newCall(deleteRequest).execute().close()
+            repeat(6) {
+                val request = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+                val (etag, lista) = client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext false
+                    val token = response.header("ETag") ?: return@withContext false
+                    val nodo = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                        ?: return@withContext false
+                    val pedidos = when {
+                        nodo.isJsonArray -> nodo.asJsonArray.toList()
+                        nodo.isJsonObject -> nodo.asJsonObject.entrySet().map { it.value }
+                        else -> return@withContext false
                     }
-                    fetchRooms()
+                    token to pedidos
                 }
-                return@withContext ok
+                val restante = lista.filterNot { it.isJsonObject && it.asJsonObject.get("idFirebase")?.asString == orderId }
+                if (restante.size == lista.size) return@withContext false
+                val put = Request.Builder().url(url).header("if-match", etag)
+                    .put(gson.toJson(restante).toRequestBody(jsonMediaType)).build()
+                val code = client.newCall(put).execute().use { it.code }
+                if (code in 200..299) {
+                    marcarConsumoAnulado(orderId)
+                    fetchRooms()
+                    return@withContext true
+                }
+                if (code != 412) return@withContext false
             }
             false
         } catch (e: Exception) {
             e.printStackTrace()
             false
+        }
+    }
+
+    private fun marcarConsumoAnulado(orderId: String) {
+        val registro = "$baseUrl/auditoria_registros/$orderId.json"
+        val get = Request.Builder().url(registro).get().build()
+        val existe = client.newCall(get).execute().use {
+            it.isSuccessful && it.body?.string()?.trim().let { body -> !body.isNullOrEmpty() && body != "null" }
+        }
+        if (!existe) return
+        val cambios = mapOf(
+            "registros/$orderId" to null,
+            "auditoria_registros/$orderId/eliminado" to true,
+            "auditoria_registros/$orderId/eliminadoPor" to (securityService?.auditActor() ?: "POS Desktop"),
+            "auditoria_registros/$orderId/fechaEliminacion" to SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
+            "auditoria_registros/$orderId/motivoEliminacion" to "Consumo retirado de la sala"
+        )
+        val patch = Request.Builder().url("$baseUrl/.json")
+            .patch(gson.toJson(cambios).toRequestBody(jsonMediaType)).build()
+        client.newCall(patch).execute().use {
+            if (!it.isSuccessful) System.err.println("No se pudo marcar el consumo $orderId como anulado (${it.code}).")
         }
     }
 

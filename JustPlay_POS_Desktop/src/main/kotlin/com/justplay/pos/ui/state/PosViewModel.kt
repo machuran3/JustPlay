@@ -829,7 +829,8 @@ class PosViewModel(
             nombre = product.displayName,
             precioUnidad = product.unitPrice,
             estaEntregado = true,
-            barcode = product.barcode
+            barcode = product.barcode,
+            stockDescontado = true
         )
 
         if (currentRoom.estado == com.justplay.pos.core.models.RoomState.OCUPADA) {
@@ -874,19 +875,18 @@ class PosViewModel(
     fun removeProductFromOpenRoom(index: Int) {
         val currentRoom = _uiState.value.selectedRoomForDetail ?: return
         if (currentRoom.estado == com.justplay.pos.core.models.RoomState.OCUPADA) {
-            val orderToRemove = currentRoom.pedidos.getOrNull(index)
+            val orderToRemove = currentRoom.pedidos.getOrNull(index) ?: return
             scope.launch {
-                val ok = roomManagementService.removeOrderFromRoom(currentRoom.id, index)
+                val ok = roomManagementService.removeOrderFromRoom(currentRoom.id, orderToRemove.idFirebase)
                 if (ok) {
-                    val barcode = orderToRemove?.barcode.orEmpty()
-                    val repuesto = if (orderToRemove == null || barcode.isBlank()) false else {
+                    val barcode = orderToRemove.barcode.takeIf { orderToRemove.stockDescontado }.orEmpty()
+                    val repuesto = if (barcode.isBlank()) false else {
                         productCatalogService.syncStockMovement(
                             barcode, -orderToRemove.cantidad, "DEV_${orderToRemove.idFirebase}"
                         )
                     }
 
-                    val updatedList = currentRoom.pedidos.toMutableList()
-                    if (index in updatedList.indices) updatedList.removeAt(index)
+                    val updatedList = currentRoom.pedidos.filterNot { it.idFirebase == orderToRemove.idFirebase }
                     _uiState.update {
                         it.copy(
                             selectedRoomForDetail = currentRoom.copy(pedidos = updatedList),

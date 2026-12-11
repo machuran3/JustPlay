@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,6 +22,7 @@ class ProductCatalogService(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default)
 ) : IProductRepository {
 
+    private val catalogSyncMutex = Mutex()
     private val _productsFlow = MutableStateFlow<List<Product>>(emptyList())
     val productsFlow: StateFlow<List<Product>> = _productsFlow.asStateFlow()
 
@@ -89,13 +92,6 @@ class ProductCatalogService(
 
         if (oldBarcode != null && oldBarcode.isNotBlank() && oldBarcode != updated.barcode) {
             currentList.removeAll { it.barcode == oldBarcode }
-            scope.launch {
-                localStorage.queuePendingCatalogSync(oldBarcode, "DELETE", null)
-                val ok = cloudSyncService.deleteProductFromCloud(oldBarcode)
-                if (ok) {
-                    localStorage.removePendingCatalogSync(oldBarcode)
-                }
-            }
         }
 
         val index = currentList.indexOfFirst { it.barcode == updated.barcode }
@@ -107,36 +103,47 @@ class ProductCatalogService(
 
         _productsFlow.value = currentList
         scope.launch {
-            localStorage.cacheProducts(listOf(updated))
-            localStorage.queuePendingCatalogSync(updated.barcode, if (includeStock) "UPSERT_STOCK" else "UPSERT_METADATA", updated)
-            val ok = cloudSyncService.pushProductToCloud(updated, includeStock)
-            if (ok) {
-                localStorage.removePendingCatalogSync(updated.barcode)
+            catalogSyncMutex.withLock {
+                val pendiente = localStorage.getPendingCatalogSync().find { it.barcode == updated.barcode }
+                val stockPendiente = if (!includeStock && pendiente?.action == "UPSERT_STOCK") {
+                    com.google.gson.Gson().fromJson(pendiente.productJson, Product::class.java)?.currentStock
+                } else null
+                val incluirStock = includeStock || stockPendiente != null
+                val paraGuardar = if (stockPendiente == null) updated else updated.copy(currentStock = stockPendiente)
+                localStorage.cacheProducts(listOf(paraGuardar))
+                localStorage.queuePendingCatalogSync(
+                    updated.barcode, if (incluirStock) "UPSERT_STOCK" else "UPSERT_METADATA", paraGuardar
+                )
+                if (oldBarcode != null && oldBarcode.isNotBlank() && oldBarcode != updated.barcode) {
+                    // A successful upsert must precede removing the old code.
+                    if (!cloudSyncService.pushProductToCloud(paraGuardar, incluirStock)) return@withLock
+                    localStorage.removePendingCatalogSync(updated.barcode)
+                    localStorage.queuePendingCatalogSync(oldBarcode, "DELETE", null)
+                }
+                enviarCatalogoPendiente()
             }
         }
     }
 
     suspend fun syncPendingCatalogWithCloud() {
-        try {
-            val pending = localStorage.getPendingCatalogSync()
-            val gson = com.google.gson.Gson()
-            for (item in pending) {
-                if (item.action == "DELETE") {
-                    val ok = cloudSyncService.deleteProductFromCloud(item.barcode)
-                    if (ok) localStorage.removePendingCatalogSync(item.barcode)
-                } else if (item.action.startsWith("UPSERT") && item.productJson.isNotBlank()) {
-                    try {
-                        val prod = gson.fromJson(item.productJson, Product::class.java)
-                        val ok = cloudSyncService.pushProductToCloud(prod, includeStock = item.action == "UPSERT_STOCK")
-                        if (ok) localStorage.removePendingCatalogSync(item.barcode)
-                    } catch (_: Exception) {
-                        localStorage.removePendingCatalogSync(item.barcode)
-                    }
-                }
-            }
+        catalogSyncMutex.withLock {
+            enviarCatalogoPendiente()
             syncWithCloud()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        }
+    }
+
+    private suspend fun enviarCatalogoPendiente() {
+        val gson = com.google.gson.Gson()
+        for (item in localStorage.getPendingCatalogSync()) {
+            val ok = when {
+                item.action == "DELETE" -> cloudSyncService.deleteProductFromCloud(item.barcode)
+                item.action.startsWith("UPSERT") && item.productJson.isNotBlank() -> {
+                    val producto = gson.fromJson(item.productJson, Product::class.java)
+                    cloudSyncService.pushProductToCloud(producto, includeStock = item.action == "UPSERT_STOCK")
+                }
+                else -> false
+            }
+            if (ok) localStorage.removePendingCatalogSync(item.barcode)
         }
     }
 
@@ -173,8 +180,9 @@ class ProductCatalogService(
         currentList.removeAll { it.barcode == barcode }
         _productsFlow.value = currentList
 
-        scope.launch {
-            cloudSyncService.deleteProductFromCloud(barcode)
+        catalogSyncMutex.withLock {
+            localStorage.queuePendingCatalogSync(barcode, "DELETE", null)
+            enviarCatalogoPendiente()
         }
     }
 

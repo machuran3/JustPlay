@@ -165,7 +165,6 @@ class MainActivity : AppCompatActivity() {
 
     // CACHE DE PRODUCTOS PARA CONTROL DE STOCK / EVITAR VENTA FANTASMA
     private val catalogoProductosCache = mutableMapOf<String, Pair<Double, Int>>() // barcode -> (precio, stock)
-    private val nombreAProductoCache = mutableMapOf<String, Pair<String, Int>>() // lowercaseName -> (barcode, stock)
     private val listaProductosCatalogo = mutableListOf<ProductoItem>()
 
     // USUARIOS EN LINEA Y TERMINALES POS
@@ -418,6 +417,7 @@ class MainActivity : AppCompatActivity() {
                     val nuevoEstado = !terminal.autorizado
                     val updates = mapOf(
                         "autorizado" to nuevoEstado,
+                        "estadoConexion" to if (nuevoEstado) "OFFLINE" else "DESVINCULADO",
                         "sessionToken" to if (!nuevoEstado) "" else terminal.sessionToken
                     )
                     database.child("terminales_pos").child(terminal.deviceId).updateChildren(updates)
@@ -1052,6 +1052,23 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#24283B"))
         }
 
+        val dispositivos = listaUsuariosOnline.filter {
+            it.app.contains("Employ", ignoreCase = true) && it.id.isNotBlank() &&
+                it.dispositivo.isNotBlank() && it.dispositivo != "Asignado manualmente"
+        }
+        if (dispositivos.isEmpty()) {
+            Toast.makeText(this, "Abre Employ en el celular que quieres vincular.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val elegirDispositivo = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                dispositivos.map { "${it.nombre} · ${it.dispositivo} (${it.id})" }
+            )
+        }
+        container.addView(TextView(this).apply { text = "Celular del trabajador"; setTextColor(Color.WHITE) })
+        container.addView(elegirDispositivo)
+
         container.addView(etNombre)
         container.addView(etPin)
         container.addView(tvRol)
@@ -1070,30 +1087,11 @@ class MainActivity : AppCompatActivity() {
                     return@setPositiveButton
                 }
 
-                val newId = UUID.randomUUID().toString().substring(0, 8)
-                val fecha = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-                val usuarioNuevo = mapOf(
-                    "id" to newId,
-                    "nombre" to nombre,
-                    "pin" to pin,
-                    "rol" to rol,
-                    "app" to "Employ_JustPlay",
-                    "dispositivo" to "Asignado manualmente",
-                    "enLinea" to false,
-                    "ultimaConexion" to 0L,
-                    "ultimaConexionTexto" to "Nunca (Pre-registrado)",
-                    "seccionActual" to "Ninguna",
-                    "bloqueado" to false,
-                    "motivoBloqueo" to "",
-                    "tiempoLimiteMillis" to 0L,
-                    "tipoTiempoAcceso" to "Indefinido",
-                    "fechaFinAccesoTexto" to "Sin límite",
-                    "fechaCreacion" to fecha
-                )
-
-                database.child("presencia_usuarios").child(newId).setValue(usuarioNuevo)
+                val dispositivo = dispositivos[elegirDispositivo.selectedItemPosition]
+                val usuario = mapOf("nombre" to nombre, "pin" to pin, "rol" to rol)
+                database.child("presencia_usuarios").child(dispositivo.id).updateChildren(usuario)
                     .addOnSuccessListener {
-                        Toast.makeText(this, "✅ Usuario '$nombre' registrado exitosamente (PIN: $pin)", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Usuario '$nombre' vinculado al celular seleccionado", Toast.LENGTH_LONG).show()
                     }
                     .addOnFailureListener {
                         Toast.makeText(this, "❌ Error al crear usuario: ${it.message}", Toast.LENGTH_SHORT).show()
@@ -1935,7 +1933,8 @@ class MainActivity : AppCompatActivity() {
         val btnSeleccionarProductoCatalogo = dialogView.findViewById<Button>(R.id.btnSeleccionarProductoCatalogo)
         btnSeleccionarProductoCatalogo?.setOnClickListener {
             mostrarDialogoSelectorProductos { prod ->
-                etPedNombre.setText(prod.nombre)
+                etPedNombre.setText(prod.etiqueta)
+                etPedNombre.tag = prod
                 etPedPrecio.setText(if (prod.precio % 1.0 == 0.0) prod.precio.toInt().toString() else prod.precio.toString())
                 if (etPedCantidad.text.isNullOrBlank()) etPedCantidad.setText("1")
             }
@@ -2058,12 +2057,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnAgregarPedido.setOnClickListener {
-            val cant = etPedCantidad.text.toString().toIntOrNull() ?: 1
+            val cant = etPedCantidad.text.toString().toIntOrNull() ?: 0
             val nom = etPedNombre.text.toString().trim()
             val pre = etPedPrecio.text.toString().toDoubleOrNull() ?: 0.0
 
-            if (nom.isNotEmpty() && pre > 0) {
-                val itemCat = nombreAProductoCache[nom.lowercase()]
+            if (nom.isNotEmpty() && pre.isFinite() && pre > 0 && cant > 0) {
+                val producto = productoDelPedido(etPedNombre, nom)
+                if (etPedNombre.error != null) return@setOnClickListener
+                val itemCat = producto?.let { it.barcode to it.stock }
                 if (itemCat != null) {
                     val (_, stock) = itemCat
                     if (stock <= 0) {
@@ -2075,10 +2076,11 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                 }
-                val nuevoP = Pedido(database.child("registros").push().key ?: "", cant, nom, pre, true)
+                val nuevoP = Pedido(database.child("registros").push().key ?: "", cant, nom, pre, true, itemCat?.first.orEmpty())
                 pedidosVenta.add(nuevoP)
                 etPedCantidad.text.clear()
                 etPedNombre.text.clear()
+                etPedNombre.tag = null
                 etPedPrecio.text.clear()
                 redibujarPedidos()
                 refrescarTotalUI()
@@ -2093,41 +2095,74 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            val metodoSeleccionado = when (rgMetodoPago.checkedRadioButtonId) {
-                R.id.rbPagoQR -> "QR"
-                R.id.rbPagoMixto -> {
-                    val efec = etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0
-                    val total = pedidosVenta.sumOf { it.subtotal() }
-                    val qr = maxOf(0.0, total - efec)
-                    "Mixto (💵 $efec Bs | 📱 $qr Bs)"
+            val total = pedidosVenta.sumOf { it.subtotal() }
+            val efectivo = when {
+                rbPagoQR.isChecked -> 0.0
+                rbPagoMixto?.isChecked == true -> {
+                    val importe = etMontoEfectivoMixto?.text.toString().toDoubleOrNull()
+                    if (importe == null || importe !in 0.0..total) {
+                        etMontoEfectivoMixto?.error = "Ingresa un importe entre 0 y el total"
+                        return@setOnClickListener
+                    }
+                    importe
                 }
+                else -> total
+            }
+            val qr = total - efectivo
+            val metodo = when {
+                rbPagoMixto?.isChecked == true -> "Mixto ($efectivo Efec / $qr QR)"
+                rbPagoQR.isChecked -> "QR"
                 else -> "Efectivo"
             }
+            val clave = database.child("registros").push().key ?: return@setOnClickListener
+            val pedidos = pedidosVenta.map { it.copy() }
+            val venta = RegistroEntry(
+                idFirebase = clave,
+                tipo = "Venta Directa",
+                nombreElemento = "Mostrador",
+                cliente = "Público General",
+                fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
+                pedidos = pedidos.joinToString(", ") { "${it.cantidad}x ${it.nombre}" },
+                totalCobrado = total,
+                metodoPago = metodo,
+                montoEfectivo = efectivo,
+                montoQR = qr,
+                comprobanteUri = rutaComprobanteVenta.takeIf { qr > 0 },
+                creadoPor = PresenciaManager.obtenerNombreUsuario(this)
+            )
 
-            val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-            val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
-
-            for (p in pedidosVenta) {
-                val pKey = database.child("registros").push().key ?: continue
-                val pEntrada = RegistroEntry(
-                    idFirebase = pKey,
-                    tipo = "Consumo",
-                    nombreElemento = "Consumo Mostrador",
-                    cliente = "Venta Mostrador",
-                    fechaHora = fechaHora,
-                    pedidos = "${p.cantidad}x ${p.nombre} (${p.subtotal()} Bs)",
-                    totalCobrado = p.subtotal(),
-                    metodoPago = metodoSeleccionado,
-                    comprobanteUri = rutaComprobanteVenta,
-                    creadoPor = usuarioActual,
-                    eliminado = false
-                )
-                database.child("registros").child(pKey).setValue(pEntrada)
-                database.child("auditoria_registros").child(pKey).setValue(pEntrada)
+            btnConfirmar.isEnabled = false
+            btnCancelar.isEnabled = false
+            btnAgregarPedido.isEnabled = false
+            dialog.setCancelable(false)
+            fun permitirReintento(mensaje: String) {
+                btnConfirmar.isEnabled = true
+                btnCancelar.isEnabled = true
+                btnAgregarPedido.isEnabled = true
+                dialog.setCancelable(true)
+                Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
             }
-
-            Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            database.descontarPedidos(pedidos) { aplicado ->
+                if (!aplicado) {
+                    permitirReintento("Stock insuficiente o no se pudo verificar el inventario.")
+                    return@descontarPedidos
+                }
+                database.updateChildren(mapOf(
+                    "registros/$clave" to venta,
+                    "auditoria_registros/$clave" to venta
+                )).addOnSuccessListener {
+                    Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }.addOnFailureListener {
+                    database.devolverPedidos(pedidos).addOnCompleteListener { resultado ->
+                        if (resultado.isSuccessful) permitirReintento("No se pudo registrar la venta. El stock fue devuelto.")
+                        else {
+                            Toast.makeText(this, "No se pudo registrar la venta ni confirmar la devolución de stock.", Toast.LENGTH_LONG).show()
+                            dialog.dismiss()
+                        }
+                    }
+                }
+            }
         }
 
         btnCancelar.setOnClickListener { dialog.dismiss() }
@@ -3405,6 +3440,7 @@ class MainActivity : AppCompatActivity() {
             val resultado = ArrayList<RegistroEntry>(records.size)
 
             for (reg in records) {
+                if (reg.pendienteInventario) continue
                 if (soloBorrados) {
                     if (!reg.eliminado) continue
                 } else if (!verBorrados) {
@@ -3722,7 +3758,11 @@ class MainActivity : AppCompatActivity() {
                     if (!esProductoMostrador) continue
 
                     val tipoEv = if (reg.eliminado) TipoAuditoriaEvento.ELIMINACION else TipoAuditoriaEvento.VENTA
-                    val badge = if (reg.eliminado) "VENTA DE PRODUCTO ANULADA" else "VENTA DE PRODUCTO"
+                    val badge = when {
+                        reg.eliminado -> "VENTA DE PRODUCTO ANULADA"
+                        reg.pendienteInventario -> "VENTA PENDIENTE DE INVENTARIO"
+                        else -> "VENTA DE PRODUCTO"
+                    }
 
                     val userResponsable = if (reg.eliminado) {
                         if (!reg.eliminadoPor.isNullOrBlank()) reg.eliminadoPor!! else (reg.creadoPor ?: "Personal")
@@ -3735,6 +3775,8 @@ class MainActivity : AppCompatActivity() {
                     val ventaPor = reg.creadoPor?.takeIf { it.isNotBlank() } ?: "Sin autor registrado"
                     val det = if (reg.eliminado) {
                         "${reg.pedidos} | Venta por $ventaPor | Motivo: ${reg.motivoEliminacion.orEmpty()}"
+                    } else if (reg.pendienteInventario) {
+                        "${reg.pedidos} | El POS aún debe confirmar la sincronización. Excluida de los totales."
                     } else reg.pedidos.ifEmpty { "Venta de productos" }
 
                     eventos.add(
@@ -4107,13 +4149,17 @@ class MainActivity : AppCompatActivity() {
                         .setTitle("Eliminar Consumo")
                         .setMessage("¿Deseas quitar '${pedido.nombre}'?")
                         .setPositiveButton("Sí") { _, _ ->
-                            sala.pedidos.remove(pedido)
-                            database.child("salas").child(sala.id.toString()).setValue(sala)
-                            if (pedido.idFirebase.isNotEmpty()) {
-                                database.child("registros").child(pedido.idFirebase).removeValue()
+                            fun actualizarPedidos() {
+                                sala.pedidos.remove(pedido)
+                                redibujarPedidos()
+                                refrescarTotalUI()
                             }
-                            redibujarPedidos()
-                            refrescarTotalUI()
+                            if (esNueva) actualizarPedidos() else {
+                                database.anularConsumo(sala, pedido, PresenciaManager.obtenerNombreUsuario(this)) { ok ->
+                                    if (ok) actualizarPedidos()
+                                    else Toast.makeText(this, "No se pudo confirmar la anulación.", Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                         .setNegativeButton("No", null)
                         .show()
@@ -4128,7 +4174,9 @@ class MainActivity : AppCompatActivity() {
             val pre = etPedPrecio.text.toString().toDoubleOrNull() ?: 0.0
 
             if (nom.isNotEmpty() && pre > 0) {
-                val itemCat = nombreAProductoCache[nom.lowercase()]
+                val producto = productoDelPedido(etPedNombre, nom)
+                if (etPedNombre.error != null) return@setOnClickListener
+                val itemCat = producto?.let { it.barcode to it.stock }
                 if (itemCat != null) {
                     val (_, stock) = itemCat
                     if (stock <= 0) {
@@ -4147,10 +4195,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 fun registrarPedido() {
                     val nuevoId = database.child("registros").push().key ?: ""
-                    val nuevoP = Pedido(nuevoId, cant, nom, pre, true, itemCat?.first.orEmpty())
+                    val nuevoP = Pedido(nuevoId, cant, nom, pre, true, itemCat?.first.orEmpty(), itemCat != null)
                     sala.pedidos.add(nuevoP)
                     etPedCantidad.text.clear()
                     etPedNombre.text.clear()
+                    etPedNombre.tag = null
                     etPedPrecio.text.clear()
                     redibujarPedidos()
                     refrescarTotalUI()
@@ -4213,7 +4262,8 @@ class MainActivity : AppCompatActivity() {
         val btnSeleccionarProductoCatalogo = dialogView.findViewById<Button>(R.id.btnSeleccionarProductoCatalogo)
         btnSeleccionarProductoCatalogo?.setOnClickListener {
             mostrarDialogoSelectorProductos { prod ->
-                etPedNombre.setText(prod.nombre)
+                etPedNombre.setText(prod.etiqueta)
+                etPedNombre.tag = prod
                 etPedPrecio.setText(if (prod.precio % 1.0 == 0.0) prod.precio.toInt().toString() else prod.precio.toString())
                 if (etPedCantidad.text.isNullOrBlank()) etPedCantidad.setText("1")
             }
@@ -4470,7 +4520,7 @@ class MainActivity : AppCompatActivity() {
                             database.child("auditoria_registros").child(key).setValue(nuevaEntrada)
 
                             for (p in sala.pedidos) {
-                                val pKey = database.child("registros").push().key ?: continue
+                                val pKey = p.idFirebase.takeIf { it.isNotBlank() } ?: database.child("registros").push().key ?: continue
                                 val pEntrada = RegistroEntry(
                                     idFirebase = pKey,
                                     tipo = "Consumo",
@@ -5108,7 +5158,6 @@ class MainActivity : AppCompatActivity() {
             override fun onDataChange(snapshot: DataSnapshot) {
                 try {
                     catalogoProductosCache.clear()
-                    nombreAProductoCache.clear()
                     listaProductosCatalogo.clear()
                     for (child in snapshot.children) {
                         try {
@@ -5119,8 +5168,8 @@ class MainActivity : AppCompatActivity() {
                             val stock = child.child("stock_actual").getValue(Int::class.java)
                                 ?: child.child("stock_actual").getValue(Long::class.java)?.toInt() ?: 0
                             catalogoProductosCache[barcode] = Pair(precio, stock)
-                            nombreAProductoCache[nombre.trim().lowercase()] = Pair(barcode, stock)
-                            listaProductosCatalogo.add(ProductoItem(barcode, nombre, precio, stock))
+                            val gramaje = child.child("gramaje").getValue(String::class.java).orEmpty()
+                            listaProductosCatalogo.add(ProductoItem(barcode, nombre, precio, stock, gramaje))
                         } catch (e: Exception) {
                             Log.e("MainActivity", "Error procesando item producto ${child.key}", e)
                         }
@@ -5132,6 +5181,22 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onCancelled(error: DatabaseError) {}
         })
+    }
+
+    private fun productoDelPedido(campo: EditText, texto: String): ProductoItem? {
+        campo.error = null
+        val seleccion = campo.tag as? ProductoItem
+        if (seleccion != null && seleccion.etiqueta == texto) {
+            val actual = listaProductosCatalogo.firstOrNull { it.barcode == seleccion.barcode }
+            if (actual == null) campo.error = "El producto ya no está disponible en el catálogo"
+            return actual
+        }
+
+        val coincidencias = listaProductosCatalogo.filter {
+            it.nombre.equals(texto, ignoreCase = true) || it.etiqueta.equals(texto, ignoreCase = true)
+        }
+        if (coincidencias.size > 1) campo.error = "Selecciona la presentación en el catálogo"
+        return coincidencias.singleOrNull()
     }
 
     private fun mostrarDialogoSelectorProductos(onSeleccion: (ProductoItem) -> Unit) {
@@ -5151,7 +5216,7 @@ class MainActivity : AppCompatActivity() {
                 listaProductosCatalogo
             } else {
                 listaProductosCatalogo.filter {
-                    it.nombre.contains(filtro, ignoreCase = true) || it.barcode.contains(filtro, ignoreCase = true)
+                    it.etiqueta.contains(filtro, ignoreCase = true) || it.barcode.contains(filtro, ignoreCase = true)
                 }
             }
 
@@ -5184,7 +5249,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val tvNom = TextView(this).apply {
-                    text = prod.nombre
+                    text = "${prod.etiqueta} · ${prod.barcode}"
                     setTextColor(if (prod.stock <= 0) Color.parseColor("#888888") else Color.WHITE)
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)

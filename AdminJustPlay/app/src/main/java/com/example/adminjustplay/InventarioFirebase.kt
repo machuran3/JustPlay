@@ -96,11 +96,58 @@ internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTermina
     }, false)
 }
 
-internal fun DatabaseReference.devolverPedidos(pedidos: List<Pedido>) {
+internal fun DatabaseReference.devolverPedidos(pedidos: List<Pedido>): com.google.android.gms.tasks.Task<Void> {
     val devoluciones = pedidos.filter { it.barcode.isNotBlank() }
         .groupBy { it.barcode }
         .map { (codigo, lineas) ->
             "$codigo/stock_actual" to com.google.firebase.database.ServerValue.increment(lineas.sumOf { it.cantidad.toLong() })
         }.toMap()
-    if (devoluciones.isNotEmpty()) child("productos_catalogo").updateChildren(devoluciones)
+    return child("productos_catalogo").updateChildren(devoluciones)
+}
+
+internal fun DatabaseReference.anularConsumo(
+    sala: Sala, pedido: Pedido, usuario: String, alTerminar: (Boolean) -> Unit
+) {
+    val id = pedido.idFirebase.takeIf { it.isNotBlank() } ?: run { alTerminar(false); return }
+    val salaRef = child("salas").child(sala.id.toString())
+    val movimiento = java.util.UUID.randomUUID().toString()
+    val bitacora = child("auditoria_registros").child(id)
+    bitacora.get().addOnSuccessListener { registro ->
+        salaRef.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(datos: MutableData): Transaction.Result {
+                val pedidos = datos.child("pedidos")
+                val lista = pedidos.children.mapNotNull { it.getValue(Pedido::class.java) }
+                if (lista.none { it.idFirebase == id }) return Transaction.success(datos)
+                pedidos.value = lista.filterNot { it.idFirebase == id }
+                datos.child("anulacion_pendiente").child(id).value = movimiento
+                return Transaction.success(datos)
+            }
+
+            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+                val confirmado = error == null && committed &&
+                    snapshot?.child("anulacion_pendiente")?.child(id)?.getValue(String::class.java) == movimiento
+                if (!confirmado) {
+                    alTerminar(false)
+                    return
+                }
+
+                val cambios = mutableMapOf<String, Any?>(
+                    "registros/$id" to null,
+                    "salas/${sala.id}/anulacion_pendiente/$id" to null
+                )
+                if (registro.exists()) {
+                    cambios["auditoria_registros/$id/eliminado"] = true
+                    cambios["auditoria_registros/$id/eliminadoPor"] = usuario
+                    cambios["auditoria_registros/$id/motivoEliminacion"] = "Consumo retirado de ${sala.nombre}"
+                    cambios["auditoria_registros/$id/fechaEliminacion"] =
+                        java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                }
+                if (pedido.stockDescontado && pedido.barcode.isNotBlank()) {
+                    cambios["productos_catalogo/${pedido.barcode}/stock_actual"] =
+                        com.google.firebase.database.ServerValue.increment(pedido.cantidad.toLong())
+                }
+                updateChildren(cambios).addOnCompleteListener { alTerminar(it.isSuccessful) }
+            }
+        }, false)
+    }.addOnFailureListener { alTerminar(false) }
 }

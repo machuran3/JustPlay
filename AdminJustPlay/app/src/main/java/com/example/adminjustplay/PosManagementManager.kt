@@ -26,6 +26,7 @@ data class TerminalPos(
     val osName: String = "",
     val sessionToken: String = "",
     val autorizado: Boolean = true,
+    val enLineaPos: Boolean? = null,
     val ventasHabilitadas: Boolean = true,
     val inventarioHabilitado: Boolean = false,
     val estadoConexion: String = "OFFLINE", // "ONLINE", "OFFLINE", "DESVINCULADO"
@@ -36,7 +37,7 @@ data class TerminalPos(
     val fechaVinculacion: String = ""
 ) {
     fun isCurrentlyOnline(): Boolean {
-        if (!autorizado || estadoConexion == "DESVINCULADO") return false
+        if (!autorizado || enLineaPos == false || estadoConexion == "DESVINCULADO") return false
         val diff = System.currentTimeMillis() - lastHeartbeat
         return diff in 0..60000
     }

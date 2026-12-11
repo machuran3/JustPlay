@@ -1,6 +1,10 @@
 package com.justplay.pos.infrastructure.cloud
 
 import com.google.gson.JsonParser
+import com.justplay.pos.core.models.CartItem
+import com.justplay.pos.core.models.PaymentMethod
+import com.justplay.pos.core.models.Product
+import com.justplay.pos.core.models.SaleTransaction
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
@@ -8,6 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class FirebaseInventoryTest {
@@ -56,6 +62,79 @@ class FirebaseInventoryTest {
             assertEquals(2, puts.get())
             assertEquals(5, JsonParser.parseString(value.get()).asJsonObject
                 .getAsJsonObject("A").get("stock_actual").asInt)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun failedPublicationLeavesAnAuditableSaleAndRetryDoesNotDeductAgain() = runBlocking {
+        val audit = AtomicReference("null")
+        val product = AtomicReference("""{"stock_actual":8}""")
+        val deductions = AtomicInteger()
+        val publications = AtomicInteger()
+        val id = "VENTA_PC_V2_prueba"
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val method = exchange.requestMethod
+            val path = exchange.requestURI.path
+            val body = when {
+                method == "GET" && path == "/config_pos/habilitado.json" -> "true"
+                method == "GET" && path == "/auditoria_registros/$id.json" -> audit.get()
+                method == "GET" && path == "/productos_catalogo/A.json" -> product.get()
+                else -> null
+            }
+            if (body != null) {
+                exchange.responseHeaders.set("ETag", "\"revision\"")
+                val bytes = body.toByteArray()
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
+                exchange.responseBody.use { it.write(bytes) }
+            } else {
+                val request = exchange.requestBody.bufferedReader().use { it.readText() }
+                val status = when {
+                    method == "PUT" && path == "/auditoria_registros/$id.json" -> {
+                        audit.set(request)
+                        200
+                    }
+                    method == "PUT" && path == "/productos_catalogo/A.json" -> {
+                        if (audit.get() == "null") {
+                            409
+                        } else {
+                            product.set(request)
+                            deductions.incrementAndGet()
+                            200
+                        }
+                    }
+                    method == "PATCH" && path == "/.json" -> {
+                        if (publications.incrementAndGet() == 1) {
+                            503
+                        } else {
+                            val record = JsonParser.parseString(audit.get()).asJsonObject
+                            record.addProperty("pendienteInventario", false)
+                            audit.set(record.toString())
+                            200
+                        }
+                    }
+                    else -> 404
+                }
+                exchange.sendResponseHeaders(status, -1)
+                exchange.close()
+            }
+        }
+        server.start()
+        try {
+            val servicio = FirebaseSyncService("http://127.0.0.1:${server.address.port}")
+            val venta = SaleTransaction(
+                id, "11/12/2026 09:30", listOf(CartItem(Product("A", "Agua", unitPrice = 5.0), 2)),
+                10.0, PaymentMethod.EFECTIVO
+            )
+            assertFalse(servicio.syncSale(venta))
+            assertTrue(JsonParser.parseString(audit.get()).asJsonObject["pendienteInventario"].asBoolean)
+            assertTrue(servicio.syncSale(venta))
+            assertTrue(servicio.syncSale(venta))
+            assertEquals(1, deductions.get())
+            assertEquals(2, publications.get())
+            assertEquals(6, JsonParser.parseString(product.get()).asJsonObject["stock_actual"].asInt)
         } finally {
             server.stop(0)
         }

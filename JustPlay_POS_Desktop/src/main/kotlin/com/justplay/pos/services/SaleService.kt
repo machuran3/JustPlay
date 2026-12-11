@@ -26,7 +26,8 @@ class SaleService(
     private val cloudSyncService: ICloudSyncService,
     private val productCatalogService: ProductCatalogService,
     private val roomManagementService: RoomManagementService? = null,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default)
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    private val terminalName: () -> String = { "POS Desktop" }
 ) : ISaleService {
 
     private val _cartItemsFlow = MutableStateFlow<List<CartItem>>(emptyList())
@@ -107,7 +108,7 @@ class SaleService(
 
         val total = items.sumOf { it.subtotal }
         val now = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
-        val saleId = "VENTA_PC_${System.currentTimeMillis()}"
+        val saleId = "VENTA_PC_V2_${java.util.UUID.randomUUID()}"
 
         val actualCash: Double
         val actualQR: Double
@@ -142,7 +143,7 @@ class SaleService(
             changeReturned = change,
             clientName = if (destinationType == "SALA" && targetRoomName != null) "Sala $targetRoomName" else clientName.ifBlank { "Venta Mostrador" },
             clientPhone = clientPhone,
-            operatorName = "Lector POS PC",
+            operatorName = terminalName(),
             destinationType = destinationType,
             targetRoomId = targetRoomId,
             targetRoomName = targetRoomName,

@@ -461,7 +461,8 @@ class FirebaseRoomRepository(
                     "totalCobrado" to price, // Únicamente el precio del alquiler
                     "metodoPago" to paymentMethod,
                     "comprobanteUri" to receiptImageUrl,
-                    "creadoPor" to "POS Desktop (PC)",
+                    "creadoPor" to (securityService?.auditActor() ?: "POS Desktop"),
+                        "dispositivo" to securityService?.identity?.deviceId,
                     "eliminado" to false
                 )
                 val jsonReg = gson.toJson(regPayload).toRequestBody(jsonMediaType)
@@ -490,7 +491,8 @@ class FirebaseRoomRepository(
                         "pedidos" to "${pedido.cantidad}x ${pedido.nombre} (${pedido.subtotal} Bs)",
                         "totalCobrado" to pedido.subtotal,
                         "metodoPago" to paymentMethod,
-                        "creadoPor" to "POS Desktop (PC)",
+                        "creadoPor" to (securityService?.auditActor() ?: "POS Desktop"),
+                        "dispositivo" to securityService?.identity?.deviceId,
                         "eliminado" to false
                     )
                     val jsonP = gson.toJson(pPayload).toRequestBody(jsonMediaType)
@@ -622,7 +624,8 @@ class FirebaseRoomRepository(
                         "pedidos" to "${order.cantidad}x ${order.nombre} (${order.subtotal} Bs)",
                         "totalCobrado" to order.subtotal,
                         "metodoPago" to existing.metodoPago,
-                        "creadoPor" to "POS Desktop (PC)",
+                        "creadoPor" to (securityService?.auditActor() ?: "POS Desktop"),
+                        "dispositivo" to securityService?.identity?.deviceId,
                         "eliminado" to false
                     )
                     val jsonReg = gson.toJson(regPayload).toRequestBody(jsonMediaType)
@@ -733,7 +736,7 @@ class FirebaseRoomRepository(
     ) {
         try {
             val now = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
-            val logId = "AUD_ROOM_${System.currentTimeMillis()}"
+            val logId = "AUD_ROOM_${UUID.randomUUID()}"
             val payload = mapOf(
                 "id" to logId,
                 "tipo_accion" to actionType,
@@ -741,10 +744,10 @@ class FirebaseRoomRepository(
                 "sala_nombre" to roomName,
                 "categoria" to category,
                 "tiempo_minutos" to durationMinutes,
-                "usuario_nombre" to "Cajero Desktop",
+                "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
                 "usuario_rol" to "Empleado",
                 "dispositivo_modelo" to "PC Windows Desktop (POS)",
-                "dispositivo_id" to "WIN_POS_01",
+                "dispositivo_id" to (securityService?.identity?.deviceId ?: "POS Desktop"),
                 "fecha_hora" to now,
                 "timestamp" to System.currentTimeMillis(),
                 "detalles" to details

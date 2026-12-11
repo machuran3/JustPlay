@@ -118,6 +118,10 @@ class MainActivity : AppCompatActivity() {
 
     // REGISTRO Y AUDITORIA
     private val historialCompleto = mutableListOf<RegistroEntry>()
+    private var registrosOperativos: Map<String, RegistroEntry> = emptyMap()
+    private var registrosAudit: Map<String, RegistroEntry> = emptyMap()
+    private var generacionRegistrosOperativos = 0
+    private var generacionRegistrosAudit = 0
     private val historialFiltrado = mutableListOf<RegistroEntry>()
     private lateinit var registroAdapter: RegistroAdminAdapter
 
@@ -174,6 +178,7 @@ class MainActivity : AppCompatActivity() {
 
     // ESTADO FILTROS REGISTRO
     private var fechaFiltroSeleccionada: String = ""
+    private var fechaFiltroHasta: String? = null
     private var horaInicioFiltro: String? = null
     private var horaFinFiltro: String? = null
 
@@ -586,15 +591,6 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosAuditoria()
             }
 
-            findViewById<Button>(R.id.btnAuditSeccionActividades)?.setOnClickListener {
-                cambiarModoAuditoria("ACTIVIDADES")
-            }
-            findViewById<Button>(R.id.btnAuditSeccionProducto)?.setOnClickListener {
-                cambiarModoAuditoria("PRODUCTO")
-            }
-            findViewById<Button>(R.id.btnAuditControlStock)?.setOnClickListener {
-                posManager.mostrarDialogoProductos()
-            }
             cambiarModoAuditoria("PRODUCTO")
 
             findViewById<Button>(R.id.btnAuditTipoTodos)?.setOnClickListener {
@@ -628,13 +624,8 @@ class MainActivity : AppCompatActivity() {
             findViewById<CheckBox>(R.id.cbAuditFiltroStock)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
             findViewById<CheckBox>(R.id.cbAuditFiltroAltasBajas)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
 
-            findViewById<Button>(R.id.btnFiltroFecha).setOnClickListener {
-                val cal = Calendar.getInstance()
-                DatePickerDialog(this, { _, year, month, day ->
-                    fechaFiltroSeleccionada = String.format("%02d/%02d/%d", day, month + 1, year)
-                    aplicarFiltrosRegistro()
-                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-            }
+            findViewById<Button>(R.id.btnFiltroFecha).setOnClickListener { seleccionarFechaRegistro(false) }
+            findViewById<Button>(R.id.btnFiltroFechaHasta).setOnClickListener { seleccionarFechaRegistro(true) }
 
             findViewById<Button>(R.id.btnFiltroHoraInicio).setOnClickListener {
                 val cal = Calendar.getInstance()
@@ -659,6 +650,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             findViewById<Button>(R.id.btnLimpiarFecha).setOnClickListener {
+                fechaFiltroHasta = null
                 fechaFiltroSeleccionada = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
                 horaInicioFiltro = null
                 horaFinFiltro = null
@@ -706,13 +698,13 @@ class MainActivity : AppCompatActivity() {
             val navigationView = findViewById<NavigationView>(R.id.navigationView)
             // Ocultamos "Just Play (Tablero)" y "Reservas" en Admin por ser pantallas técnicas operativas
             navigationView.menu.add(0, 2, 1, "Registro").setIcon(android.R.drawable.ic_menu_recent_history)
-            navigationView.menu.add(0, 3, 2, "Auditoría").setIcon(android.R.drawable.ic_menu_info_details)
+            navigationView.menu.add(0, 3, 2, "Auditoría de salas").setIcon(android.R.drawable.ic_menu_info_details)
             navigationView.menu.add(0, 5, 4, "Clientes Vetados").setIcon(android.R.drawable.ic_menu_close_clear_cancel)
             navigationView.menu.add(0, 6, 5, "👥 Usuarios en Línea").setIcon(android.R.drawable.ic_menu_myplaces)
             navigationView.menu.add(0, 7, 6, "🏗️ Aumentar / Gestionar Salas").setIcon(android.R.drawable.ic_input_add)
             navigationView.menu.add(0, 8, 7, "🔄 Buscar Actualizaciones").setIcon(android.R.drawable.ic_popup_sync)
             navigationView.menu.add(0, 9, 8, "📦 Productos").setIcon(android.R.drawable.ic_menu_agenda)
-            navigationView.menu.add(0, 10, 9, "📦 Auditoría Productos / Catálogo").setIcon(android.R.drawable.ic_menu_agenda)
+            navigationView.menu.add(0, 10, 3, "Auditoría de productos").setIcon(android.R.drawable.ic_menu_agenda)
             navigationView.menu.add(0, 11, 10, "💸 Control de Egresos y Gastos").setIcon(android.R.drawable.ic_menu_save)
             navigationView.menu.add(0, 12, 11, "💲 Precios Base de Salas").setIcon(android.R.drawable.ic_menu_edit)
             navigationView.menu.add(0, 13, 12, "⏱️ Tabla de Tarifas Minicine").setIcon(android.R.drawable.ic_menu_agenda)
@@ -722,14 +714,14 @@ class MainActivity : AppCompatActivity() {
                 when (item.itemId) {
                     1 -> navegarAPantalla("Just Play (Tablero)")
                     2 -> navegarAPantalla("Registro")
-                    3 -> navegarAPantalla("Auditoría")
+                    3 -> navegarAPantalla("Auditoría de salas")
                     4 -> navegarAPantalla("Reservas")
                     5 -> navegarAPantalla("Clientes Vetados")
                     6 -> navegarAPantalla("👥 Usuarios en Línea")
                     7 -> mostrarDialogoAdministrarSalas()
                     8 -> AppUpdateManager.verificarActualizacion(this, "AdminJustPlay", mostrarToastSiNoHay = true)
                     9 -> posManager.mostrarDialogoProductos()
-                    10 -> productAuditManager.mostrarDialogoHistorialAuditoriaProductos()
+                    10 -> navegarAPantalla("Auditoría de productos")
                     11 -> egresosManager.mostrarDialogoGestionEgresos()
                     12 -> posManager.mostrarDialogoPreciosBase()
                     13 -> mostrarDialogoTablaTarifasMinicine()
@@ -746,9 +738,9 @@ class MainActivity : AppCompatActivity() {
                             title.contains("Gestionar Salas") -> mostrarDialogoAdministrarSalas()
                             title.contains("Gestión de Secciones") || title.contains("Secciones") -> mostrarDialogoGestionarSecciones()
                             title.contains("Actualizaciones") -> AppUpdateManager.verificarActualizacion(this, "AdminJustPlay", mostrarToastSiNoHay = true)
+                            title.contains("Auditoría de productos") -> navegarAPantalla("Auditoría de productos")
                             title.contains("Productos") -> posManager.mostrarDialogoProductos()
-                            title.contains("Terminales POS") -> posManager.mostrarDialogoProductos()
-                            title.contains("Auditoría Productos") -> productAuditManager.mostrarDialogoHistorialAuditoriaProductos()
+                            title.contains("Terminales POS") -> navegarAPantalla("👥 Usuarios en Línea")
                             title.contains("Egresos") -> egresosManager.mostrarDialogoGestionEgresos()
                             title.contains("Precios Base") -> posManager.mostrarDialogoPreciosBase()
                             title.contains("Tabla de Tarifas") -> mostrarDialogoTablaTarifasMinicine()
@@ -1238,6 +1230,7 @@ class MainActivity : AppCompatActivity() {
     private fun sincronizarConFirebase() {
         try {
             database.child("salas").keepSynced(true)
+            database.child("registros").keepSynced(true)
             database.child("auditoria_registros").keepSynced(true)
             database.child("reservas").keepSynced(true)
             database.child("vetados").keepSynced(true)
@@ -1307,50 +1300,8 @@ class MainActivity : AppCompatActivity() {
         })
 
         // 2. ESCUCHAR AUDITORIA Y REGISTROS HISTORICOS (EN SEGUNDO PLANO)
-        database.child("auditoria_registros").addValueEventListener(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                lifecycleScope.launch(Dispatchers.Default) {
-                    try {
-                        val tempList = ArrayList<RegistroEntry>(snapshot.childrenCount.toInt())
-                        for (snap in snapshot.children) {
-                            try {
-                                val reg = snap.getValue(RegistroEntry::class.java)
-                                if (reg != null) {
-                                    reg.idFirebase = snap.key ?: ""
-                                    if (reg.timestamp == 0L) {
-                                        reg.timestamp = parsearTimestampRegistro(reg.idFirebase, reg.fechaHora)
-                                    }
-                                    tempList.add(reg)
-                                }
-                            } catch (e: Exception) {
-                                Log.e("MainActivity", "Error parseando registro ${snap.key}", e)
-                            }
-                        }
-                        synchronized(historialCompleto) {
-                            historialCompleto.clear()
-                            historialCompleto.addAll(tempList)
-                        }
-
-                        if (tempList.isEmpty()) {
-                            withContext(Dispatchers.Main) {
-                                cargarRegistrosLegacy()
-                            }
-                        } else {
-                            ejecutarFiltroRegistroBackground()
-                        }
-
-                        if (layoutAuditoria.visibility == View.VISIBLE) {
-                            ejecutarActualizacionAuditoriaBackground()
-                        } else {
-                            auditoriaPendienteActualizar = true
-                        }
-                    } catch (t: Throwable) {
-                        Log.e("MainActivity", "Error en listener de auditoria_registros", t)
-                    }
-                }
-            }
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        database.child("registros").addValueEventListener(crearListenerRegistros(esAuditoria = false))
+        database.child("auditoria_registros").addValueEventListener(crearListenerRegistros(esAuditoria = true))
 
         // 2.1 ESCUCHAR AUDITORIA DE ACCIONES EN SALAS (EN SEGUNDO PLANO)
         database.child("auditoria_salas").addValueEventListener(object : ValueEventListener {
@@ -1371,29 +1322,41 @@ class MainActivity : AppCompatActivity() {
                                 if (timestamp == 0L) {
                                     timestamp = parsearTimestampRegistro(snap.key ?: "", fechaHora)
                                 }
-                                val detalles = snap.child("detalles").getValue(String::class.java) ?: ""
+                                val descripcion = snap.child("detalles").getValue(String::class.java).orEmpty()
+                                val minutos = snap.child("tiempo_minutos").getValue(Long::class.java) ?: 0L
+                                val detalles = if (tipoAccion == "INICIO_TIEMPO" && minutos > 0) {
+                                    "$descripcion | Tiempo asignado: $minutos min"
+                                } else descripcion
 
                                 val tipoEv = when {
+                                    tipoAccion in listOf("ASIGNAR_TIEMPO", "AGREGAR_TIEMPO", "CAMBIO_TIEMPO", "PRECIO_BASE") -> TipoAuditoriaEvento.MODIFICACION
                                     tipoAccion in listOf("EDICION_PARAMETROS", "MODIFICAR_SALA", "EDICION") -> TipoAuditoriaEvento.MODIFICACION
                                     tipoAccion in listOf("ELIMINACION_SALA", "CANCELACION") -> TipoAuditoriaEvento.ELIMINACION
-                                    tipoAccion == "FINALIZACION_SALA" -> TipoAuditoriaEvento.FINALIZACION
+                                    tipoAccion in listOf("FINALIZACION_SALA", "LIBERAR_SALA") -> TipoAuditoriaEvento.FINALIZACION
                                     else -> TipoAuditoriaEvento.SALA_INICIO
                                 }
-                                val badgeTitulo = when (tipoEv) {
+                                val badgeTitulo = when (tipoAccion) {
+                                    "ASIGNAR_TIEMPO" -> "TIEMPO ASIGNADO"
+                                    "AGREGAR_TIEMPO" -> "TIEMPO AMPLIADO"
+                                    "CAMBIO_TIEMPO" -> "TIEMPO MODIFICADO"
+                                    "PRECIO_BASE" -> "PRECIO BASE MODIFICADO"
+                                    "INICIO_TIEMPO" -> "SALA PUESTA"
+                                    else -> when (tipoEv) {
                                     TipoAuditoriaEvento.MODIFICACION -> "✏️ MODIF. SALA"
                                     TipoAuditoriaEvento.ELIMINACION -> "🗑️ SALA ELIMINADA"
                                     TipoAuditoriaEvento.FINALIZACION -> "🏁 SALA FINALIZADA"
                                     TipoAuditoriaEvento.SALA_INICIO -> "🎬 SALA PUESTA"
-                                    else -> "🛡️ ACCIÓN SALA"
+                                        else -> "ACCIÓN DE SALA"
+                                    }
                                 }
 
                                 val catLower = categoria.trim().lowercase()
                                 val salaLower = salaNombre.trim().lowercase()
                                 val catAsignada = when {
-                                    catLower.contains("cine") || salaLower.contains("cine") || salaLower.startsWith("sala") -> "cine"
-                                    catLower.contains("auto") || catLower.contains("car") || catLower.contains("volante") || catLower.contains("simulador") ||
-                                    salaLower.contains("car") || salaLower.contains("auto") || salaLower.contains("volante") -> "autitos"
-                                    catLower.contains("dance") || salaLower.contains("dance") -> "dance"
+                                    catLower.contains("cine") || (catLower.isBlank() && (salaLower.contains("cine") || salaLower.startsWith("sala"))) -> "cine"
+                                    catLower in listOf("autitos", "volantes", "car", "simuladores") ||
+                                    (catLower.isBlank() && listOf("car", "auto", "volante").any { salaLower.contains(it) }) -> "autitos"
+                                    catLower in listOf("just dance", "just_dance", "dance") || (catLower.isBlank() && salaLower.contains("dance")) -> "dance"
                                     categoria.isNotBlank() -> categoria
                                     else -> "cine"
                                 }
@@ -1425,6 +1388,9 @@ class MainActivity : AppCompatActivity() {
                         synchronized(eventosSalasAudit) {
                             eventosSalasAudit.clear()
                             eventosSalasAudit.addAll(tempSalasAudit)
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (layoutAuditoria.visibility == View.VISIBLE) ejecutarActualizacionAuditoriaBackground()
                         }
                     } catch (t: Throwable) {
                         Log.e("MainActivity", "Error en listener auditoria_salas", t)
@@ -1772,39 +1738,46 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun cargarRegistrosLegacy() {
-        database.child("registros").addListenerForSingleValueEvent(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                lifecycleScope.launch(Dispatchers.Default) {
+    private fun crearListenerRegistros(esAuditoria: Boolean) = object : ValueEventListener {
+        override fun onDataChange(snapshot: DataSnapshot) {
+            val generacion = if (esAuditoria) ++generacionRegistrosAudit else ++generacionRegistrosOperativos
+            lifecycleScope.launch(Dispatchers.Default) {
+                val registros = LinkedHashMap<String, RegistroEntry>()
+                for (snap in snapshot.children) {
                     try {
-                        val tempList = ArrayList<RegistroEntry>(snapshot.childrenCount.toInt())
-                        for (snap in snapshot.children) {
-                            try {
-                                val reg = snap.getValue(RegistroEntry::class.java)
-                                if (reg != null) {
-                                    reg.idFirebase = snap.key ?: ""
-                                    if (reg.timestamp == 0L) {
-                                        reg.timestamp = parsearTimestampRegistro(reg.idFirebase, reg.fechaHora)
-                                    }
-                                    tempList.add(reg)
-                                    database.child("auditoria_registros").child(reg.idFirebase).setValue(reg)
-                                }
-                            } catch (e: Exception) {
-                                Log.e("MainActivity", "Error parseando registro legacy ${snap.key}", e)
-                            }
+                        val registro = snap.getValue(RegistroEntry::class.java) ?: continue
+                        registro.idFirebase = snap.key ?: continue
+                        if (registro.timestamp == 0L) {
+                            registro.timestamp = parsearTimestampRegistro(registro.idFirebase, registro.fechaHora)
                         }
-                        synchronized(historialCompleto) {
-                            historialCompleto.clear()
-                            historialCompleto.addAll(tempList)
-                        }
-                        ejecutarFiltroRegistroBackground()
-                    } catch (t: Throwable) {
-                        Log.e("MainActivity", "Error en cargarRegistrosLegacy", t)
+                        registros[registro.idFirebase] = registro
+                    } catch (error: Exception) {
+                        Log.e("MainActivity", "Error al leer registro ${snap.key}", error)
                     }
                 }
+                withContext(Dispatchers.Main) {
+                    if (esAuditoria) {
+                        if (generacion != generacionRegistrosAudit) return@withContext
+                        registrosAudit = registros
+                    } else {
+                        if (generacion != generacionRegistrosOperativos) return@withContext
+                        registrosOperativos = registros
+                    }
+
+                    synchronized(historialCompleto) {
+                        historialCompleto.clear()
+                        historialCompleto.addAll((registrosOperativos + registrosAudit).values)
+                    }
+                    aplicarFiltrosRegistro()
+                    if (layoutAuditoria.visibility == View.VISIBLE) ejecutarActualizacionAuditoriaBackground()
+                    else auditoriaPendienteActualizar = true
+                }
             }
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        }
+
+        override fun onCancelled(error: DatabaseError) {
+            Log.w("MainActivity", "No se pudieron leer todos los registros", error.toException())
+        }
     }
 
     private fun eliminarRegistro(registro: RegistroEntry) {
@@ -1862,11 +1835,12 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosRegistro()
                 PresenciaManager.actualizarSeccion("Registro")
             }
-            "Auditoría", "🛡️ Auditoría" -> {
+            "Auditoría", "Auditoría de salas", "Auditoría de productos" -> {
+                val productos = titulo == "Auditoría de productos"
                 layoutAuditoria.visibility = View.VISIBLE
-                tvTituloToolbar.text = "Auditoría de Actividades"
-                cargarYActualizarAuditoria()
-                PresenciaManager.actualizarSeccion("Auditoría")
+                tvTituloToolbar.text = if (productos) "Auditoría de productos" else "Auditoría de salas"
+                cambiarModoAuditoria(if (productos) "PRODUCTO" else "ACTIVIDADES")
+                PresenciaManager.actualizarSeccion(tvTituloToolbar.text.toString())
             }
             "Reservas" -> {
                 layoutReservasGenerales.visibility = View.VISIBLE
@@ -2993,6 +2967,13 @@ class MainActivity : AppCompatActivity() {
                         database.child("config_precios").child("precio_$secId").setValue(precio)
                         BasePriceConfig.preciosDinamicos[secId] = precio
                         BasePriceConfig.preciosDinamicos[nombre] = precio
+                        if (secActual.precioBaseDefault != precio) {
+                            roomAuditManager.registrarAccionSala(
+                                tipoAccion = "PRECIO_BASE", salaId = secId, salaNombre = nombre,
+                                categoria = nombre, usuarioNombre = PresenciaManager.obtenerNombreUsuario(this).ifBlank { "Administrador" },
+                                detalles = "Precio base: ${secActual.precioBaseDefault} Bs → $precio Bs"
+                            )
+                        }
                         val idx = listaSecciones.indexOfFirst { it.id == secId }
                         if (idx != -1) {
                             listaSecciones[idx] = seccionActualizada
@@ -3310,6 +3291,29 @@ class MainActivity : AppCompatActivity() {
         aplicarFiltrosAuditoria()
     }
 
+    private fun seleccionarFechaRegistro(esHasta: Boolean) {
+        val formato = SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).apply { isLenient = false }
+        val cal = Calendar.getInstance()
+        val seleccion = if (esHasta) fechaFiltroHasta ?: fechaFiltroSeleccionada else fechaFiltroSeleccionada
+        runCatching { formato.parse(seleccion) }.getOrNull()?.let { cal.time = it }
+        DatePickerDialog(this, { _, year, month, day ->
+            val fecha = String.format(Locale.ROOT, "%02d/%02d/%04d", day, month + 1, year)
+            if (esHasta) {
+                if (formato.parse(fecha)!!.before(formato.parse(fechaFiltroSeleccionada))) {
+                    Toast.makeText(this, "La fecha final debe ser igual o posterior a la inicial.", Toast.LENGTH_SHORT).show()
+                    return@DatePickerDialog
+                }
+                fechaFiltroHasta = fecha
+            } else {
+                fechaFiltroSeleccionada = fecha
+                if (fechaFiltroHasta?.let { formato.parse(it)!!.before(formato.parse(fecha)) } == true) {
+                    fechaFiltroHasta = null
+                }
+            }
+            aplicarFiltrosRegistro()
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
     private fun aplicarFiltrosRegistro() {
         if (!::registroAdapter.isInitialized) return
         val cbCine = findViewById<CheckBox>(R.id.cbFiltroCine)?.isChecked ?: true
@@ -3366,6 +3370,8 @@ class MainActivity : AppCompatActivity() {
         sourceSecciones: List<SeccionSala>? = null,
         sourceFiltrosDinamicos: Map<String, Boolean>? = null
     ) {
+        val hastaSeleccionado = fechaFiltroHasta
+        findViewById<Button>(R.id.btnExportar)?.isEnabled = false
         jobFiltroRegistro?.cancel()
         jobFiltroRegistro = lifecycleScope.launch(Dispatchers.Default) {
             val cine = cbCine ?: (findViewById<CheckBox>(R.id.cbFiltroCine)?.isChecked ?: true)
@@ -3378,6 +3384,9 @@ class MainActivity : AppCompatActivity() {
             val verBorrados = cbVerBorrados ?: (findViewById<CheckBox>(R.id.cbFiltroBorrados)?.isChecked ?: false)
             val soloBorrados = cbSoloBorrados ?: (findViewById<CheckBox>(R.id.cbFiltroSoloBorrados)?.isChecked ?: false)
             val fFiltro = fechaFiltro ?: fechaFiltroSeleccionada
+            val formatoDia = SimpleDateFormat("dd/MM/yyyy", Locale.ROOT).apply { isLenient = false }
+            val desde = runCatching { formatoDia.parse(fFiltro)?.time }.getOrNull()
+            val hasta = hastaSeleccionado?.let { formatoDia.parse(it)?.time } ?: desde
             val hIni = horaIni ?: horaInicioFiltro
             val hFin = horaFin ?: horaFinFiltro
 
@@ -3402,8 +3411,9 @@ class MainActivity : AppCompatActivity() {
                     if (reg.eliminado) continue
                 }
 
-                if (fFiltro.isNotEmpty()) {
-                    if (!reg.fechaHora.startsWith(fFiltro)) continue
+                if (desde != null && hasta != null) {
+                    val dia = runCatching { formatoDia.parse(extraerFechaDdMmYyyy(reg.fechaHora))?.time }.getOrNull() ?: continue
+                    if (dia !in desde..hasta) continue
                 }
 
                 if (hIni != null || hFin != null) {
@@ -3534,6 +3544,7 @@ class MainActivity : AppCompatActivity() {
                 historialFiltrado.clear()
                 historialFiltrado.addAll(resultado)
                 registroAdapter.notifyDataSetChanged()
+                findViewById<Button>(R.id.btnExportar)?.isEnabled = true
 
                 val tvTituloTotal = findViewById<TextView>(R.id.tvTituloTotal)
                 val tvTotalRecaudado = findViewById<TextView>(R.id.tvTotalRecaudado)
@@ -3542,7 +3553,7 @@ class MainActivity : AppCompatActivity() {
                 tvTituloTotal?.text = when {
                     soloBorrados -> "🗑️ TOTAL BORRADO / ANULADO:"
                     verBorrados && totalBorradosCalc > 0 -> "💰 TOTAL NETO + PAPELERA:"
-                    else -> "💰 TOTAL DEL DÍA (HOY):"
+                    else -> "💰 TOTAL DEL PERIODO"
                 }
 
                 tvTotalRecaudado?.text = if (soloBorrados) "$totalBorradosCalc Bs" else "$totalNetoCalc Bs"
@@ -3554,7 +3565,8 @@ class MainActivity : AppCompatActivity() {
                 val borradosTexto = if (verBorrados && totalBorradosCalc > 0) " | 🗑️ Borrados: $totalBorradosCalc Bs" else ""
                 tvDesgloseTotal?.text = "💵 Efectivo: $totalEfectivoCalc Bs | 📱 QR: $totalQRCalc Bs$egresosTexto$borradosTexto - (${resultado.size} reg)"
 
-                findViewById<Button>(R.id.btnFiltroFecha)?.text = if (fFiltro.isNotEmpty()) "📅 $fFiltro" else "📅 Todas"
+                findViewById<Button>(R.id.btnFiltroFecha)?.text = "Desde $fFiltro"
+                findViewById<Button>(R.id.btnFiltroFechaHasta)?.text = "Hasta ${hastaSeleccionado ?: fFiltro}"
                 findViewById<Button>(R.id.btnFiltroHoraInicio)?.text = if (hIni != null) "⏰ Desde: $hIni" else "⏰ Desde: Inicio"
                 findViewById<Button>(R.id.btnFiltroHoraFin)?.text = if (hFin != null) "⏰ Hasta: $hFin" else "⏰ Hasta: Fin"
             }
@@ -3564,10 +3576,6 @@ class MainActivity : AppCompatActivity() {
     // ==========================================
     // LOGICA DE AUDITORIA Y TRAZABILIDAD DEDICADA
     // ==========================================
-    private fun cargarYActualizarAuditoria() {
-        ejecutarActualizacionAuditoriaBackground(debounceMs = 0L)
-    }
-
     private fun aplicarFiltrosAuditoria() {
         ejecutarActualizacionAuditoriaBackground(debounceMs = 0L)
     }
@@ -3578,20 +3586,11 @@ class MainActivity : AppCompatActivity() {
         val esActividades = nuevoModo == "ACTIVIDADES"
 
         findViewById<TextView>(R.id.tvAuditoriaTitulo)?.text =
-            if (esActividades) "📋 Auditoría de Actividades" else "📦 Auditoría de Producto & Stock"
-
-        val btnAct = findViewById<Button>(R.id.btnAuditSeccionActividades)
-        val btnProd = findViewById<Button>(R.id.btnAuditSeccionProducto)
-        btnAct?.setBackgroundColor(if (esActividades) Color.parseColor("#DEFF9A") else Color.parseColor("#24283B"))
-        btnAct?.setTextColor(if (esActividades) Color.BLACK else Color.WHITE)
-        btnProd?.setBackgroundColor(if (!esActividades) Color.parseColor("#DEFF9A") else Color.parseColor("#24283B"))
-        btnProd?.setTextColor(if (!esActividades) Color.BLACK else Color.WHITE)
+            if (esActividades) "Auditoría de salas" else "Auditoría de productos"
 
         findViewById<View>(R.id.hsvAuditSeccionesActividades)?.visibility =
             if (esActividades) View.VISIBLE else View.GONE
         findViewById<View>(R.id.hsvAuditCheckboxesProducto)?.visibility =
-            if (esActividades) View.GONE else View.VISIBLE
-        findViewById<Button>(R.id.btnAuditControlStock)?.visibility =
             if (esActividades) View.GONE else View.VISIBLE
 
         findViewById<Button>(R.id.btnAuditTipoSalas)?.text =
@@ -3614,16 +3613,13 @@ class MainActivity : AppCompatActivity() {
             "TODAS" to "🌐 Todas",
             "MINICINE" to "🎬 Minicine",
             "VOLANTES" to "🏎️ Volantes",
-            "JUST_DANCE" to "💃 Just Dance",
-            "PRODUCTOS" to "🍿 Venta Productos"
+            "JUST_DANCE" to "💃 Just Dance"
         )
         for (sec in listaSecciones) {
             val secNombre = sec.nombre.trim()
             if (secNombre.isNotEmpty() &&
                 !secNombre.equals("Minicine", ignoreCase = true) &&
-                !secNombre.contains("Autito", ignoreCase = true) &&
-                !secNombre.contains("Volante", ignoreCase = true) &&
-                !secNombre.contains("Dance", ignoreCase = true) &&
+                secNombre.lowercase() !in setOf("autitos", "volantes", "just dance", "just_dance") &&
                 secciones.none { it.first.equals(secNombre, ignoreCase = true) }
             ) {
                 secciones.add(secNombre.uppercase() to "${sec.icono.ifBlank { "🎮" }} $secNombre")
@@ -3702,9 +3698,10 @@ class MainActivity : AppCompatActivity() {
                 // SECCIÓN 1: AUDITORÍA DE PRODUCTO (SOLO Stock, Creaciones, Ediciones, Precios y Eliminaciones - SIN VENTAS)
                 eventos.addAll(eventosProdSnapshot)
             } else {
-                // SECCIÓN 1: AUDITORÍA DE ACTIVIDADES (Salas, Volantes, Just Dance, Secciones agregadas, Ventas de Productos)
                 eventos.addAll(eventosSalasSnapshot)
+            }
 
+            if (modoActual == "PRODUCTO") {
                 for (reg in historialSnapshot) {
                     val tipoLower = reg.tipo.trim().lowercase()
                     val nombreLower = reg.nombreElemento.trim().lowercase()
@@ -3722,30 +3719,10 @@ class MainActivity : AppCompatActivity() {
                         nombreLower.startsWith("consumo") || nombreLower.startsWith("venta")
                     )
 
-                    val seccionEvento = when {
-                        esProductoMostrador -> "PRODUCTOS"
-                        tipoLower.contains("aut") || tipoLower.contains("volante") || nombreLower.contains("car") || nombreLower.contains("volante") || (reg.cantidadVolantes != null && reg.cantidadVolantes!! > 0) -> "VOLANTES"
-                        tipoLower.contains("dance") || nombreLower.contains("dance") -> "JUST_DANCE"
-                        tipoLower.contains("cine") || tipoLower.contains("sala") || nombreLower.contains("sala") -> "MINICINE"
-                        reg.tipo.isNotBlank() -> reg.tipo.trim().uppercase()
-                        else -> "MINICINE"
-                    }
+                    if (!esProductoMostrador) continue
 
-                    val tipoEv = when {
-                        reg.eliminado -> TipoAuditoriaEvento.ELIMINACION
-                        esEgreso -> TipoAuditoriaEvento.EGRESO
-                        else -> TipoAuditoriaEvento.VENTA
-                    }
-
-                    val badge = when {
-                        reg.eliminado -> "🗑️ REGISTRO ELIMINADO"
-                        esEgreso -> "💸 EGRESO"
-                        esProductoMostrador -> "🛒 VENTA PRODUCTO"
-                        seccionEvento == "VOLANTES" -> "🏎️ VENTA VOLANTES"
-                        seccionEvento == "JUST_DANCE" -> "💃 VENTA JUST DANCE"
-                        seccionEvento == "MINICINE" -> "🎬 VENTA SALA"
-                        else -> "🎮 VENTA ${reg.tipo.uppercase()}"
-                    }
+                    val tipoEv = if (reg.eliminado) TipoAuditoriaEvento.ELIMINACION else TipoAuditoriaEvento.VENTA
+                    val badge = if (reg.eliminado) "VENTA DE PRODUCTO ANULADA" else "VENTA DE PRODUCTO"
 
                     val userResponsable = if (reg.eliminado) {
                         if (!reg.eliminadoPor.isNullOrBlank()) reg.eliminadoPor!! else (reg.creadoPor ?: "Personal")
@@ -3755,25 +3732,23 @@ class MainActivity : AppCompatActivity() {
 
                     val fHora = if (reg.eliminado && !reg.fechaEliminacion.isNullOrBlank()) reg.fechaEliminacion!! else reg.fechaHora
 
-                    val det = when {
-                        reg.eliminado -> "Registro eliminado. ${if (!reg.motivoEliminacion.isNullOrBlank()) "Motivo: ${reg.motivoEliminacion}" else ""}"
-                        esEgreso -> "Egreso registrado: ${reg.cliente}"
-                        esProductoMostrador -> reg.pedidos.ifEmpty { "Venta mostrador de productos" }
-                        else -> "Película/Juego: ${reg.peliculaJuego ?: "N/A"} | Tiempo: ${reg.tiempoConfigurado ?: "N/A"}"
-                    }
+                    val ventaPor = reg.creadoPor?.takeIf { it.isNotBlank() } ?: "Sin autor registrado"
+                    val det = if (reg.eliminado) {
+                        "${reg.pedidos} | Venta por $ventaPor | Motivo: ${reg.motivoEliminacion.orEmpty()}"
+                    } else reg.pedidos.ifEmpty { "Venta de productos" }
 
                     eventos.add(
                         AuditoriaEvento(
                             id = reg.idFirebase,
                             tipo = tipoEv,
-                            categoria = seccionEvento,
+                            categoria = "PRODUCTOS",
                             tituloBadge = badge,
                             usuarioNombre = userResponsable,
-                            usuarioRol = if (reg.eliminado) "Anulación" else "Actividad",
-                            dispositivo = "",
+                            usuarioRol = if (reg.eliminado) "Anulación" else "Venta",
+                            dispositivo = reg.dispositivo.orEmpty(),
                             fechaHora = fHora,
                             timestamp = reg.timestamp,
-                            elemento = if (esProductoMostrador) "🍿 ${reg.pedidos.ifEmpty { reg.nombreElemento }}" else "${reg.tipo} - ${reg.nombreElemento}",
+                            elemento = reg.nombreElemento,
                             cliente = reg.cliente,
                             celular = reg.celular,
                             monto = reg.totalCobrado,
@@ -3798,10 +3773,11 @@ class MainActivity : AppCompatActivity() {
                 if (modoActual == "PRODUCTO") {
                     // Filtros de checkboxes de Auditoría de Producto
                     val pasaCat = when {
+                        ev.tituloBadge.contains("ELIMIN") || ev.tituloBadge.contains("CREAD") -> cbAltasBajas
                         ev.tituloBadge.contains("PRECIO") -> cbPrecios
                         ev.tipo == TipoAuditoriaEvento.VENTA -> cbVentas
+                        ev.tipo == TipoAuditoriaEvento.ELIMINACION -> cbAltasBajas
                         ev.tituloBadge.contains("STOCK") || ev.tipo == TipoAuditoriaEvento.PRODUCTO -> cbStock
-                        ev.tipo == TipoAuditoriaEvento.ELIMINACION || ev.tituloBadge.contains("CREAD") -> cbAltasBajas
                         else -> true
                     }
                     if (!pasaCat) continue
@@ -3811,10 +3787,9 @@ class MainActivity : AppCompatActivity() {
                         val evCat = ev.categoria.trim().uppercase()
                         val evElem = ev.elemento.trim().uppercase()
                         val coincideSec = when (seccionFiltro) {
-                            "MINICINE" -> evCat == "CINE" || evCat == "MINICINE" || evElem.contains("SALA") || evElem.contains("CINE")
+                            "MINICINE" -> evCat == "CINE" || evCat == "MINICINE"
                             "VOLANTES" -> evCat == "AUTITOS" || evCat == "VOLANTES" || evElem.contains("VOLANTE") || evElem.contains("CAR") || evElem.contains("AUTO")
                             "JUST_DANCE" -> evCat == "DANCE" || evCat == "JUST_DANCE" || evElem.contains("DANCE")
-                            "PRODUCTOS" -> evCat == "PRODUCTOS" || ev.tituloBadge.contains("PRODUCTO")
                             else -> evCat == seccionFiltro || evElem.contains(seccionFiltro)
                         }
                         if (!coincideSec) continue
@@ -4166,41 +4141,56 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                val nuevoId = database.child("registros").push().key ?: ""
-                val nuevoP = Pedido(nuevoId, cant, nom, pre, true)
-                sala.pedidos.add(nuevoP)
-                etPedCantidad.text.clear()
-                etPedNombre.text.clear()
-                etPedPrecio.text.clear()
-                redibujarPedidos()
-                refrescarTotalUI()
+                if (cant <= 0 || pre < 0) {
+                    Toast.makeText(this, "Cantidad o precio inválido.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                fun registrarPedido() {
+                    val nuevoId = database.child("registros").push().key ?: ""
+                    val nuevoP = Pedido(nuevoId, cant, nom, pre, true, itemCat?.first.orEmpty())
+                    sala.pedidos.add(nuevoP)
+                    etPedCantidad.text.clear()
+                    etPedNombre.text.clear()
+                    etPedPrecio.text.clear()
+                    redibujarPedidos()
+                    refrescarTotalUI()
 
-                if (!esNueva) {
-                    if (itemCat != null) {
-                        val (barcode, stock) = itemCat
-                        val nuevoStock = maxOf(0, stock - cant)
-                        database.child("productos_catalogo").child(barcode).child("stock_actual").setValue(nuevoStock)
+                    if (!esNueva) {
+                        database.child("salas").child(sala.id.toString()).setValue(sala)
+                        val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+                        val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
+
+                        val pEntrada = RegistroEntry(
+                            idFirebase = nuevoId,
+                            tipo = "Consumo",
+                            nombreElemento = "Consumo ${sala.nombre}",
+                            cliente = sala.cliente ?: "Cliente",
+                            celular = sala.celular,
+                            fechaHora = fechaHora,
+                            pedidos = "${cant}x $nom (${cant * pre} Bs)",
+                            totalCobrado = cant * pre,
+                            metodoPago = sala.metodoPago,
+                            comprobanteUri = rutaComprobanteActual,
+                            creadoPor = usuarioActual,
+                            eliminado = false
+                        )
+                        database.child("registros").child(nuevoId).setValue(pEntrada)
+                        database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
                     }
-                    database.child("salas").child(sala.id.toString()).setValue(sala)
-                    val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-                    val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
+                }
 
-                    val pEntrada = RegistroEntry(
-                        idFirebase = nuevoId,
-                        tipo = "Consumo",
-                        nombreElemento = "Consumo ${sala.nombre}",
-                        cliente = sala.cliente ?: "Cliente",
-                        celular = sala.celular,
-                        fechaHora = fechaHora,
-                        pedidos = "${cant}x $nom (${cant * pre} Bs)",
-                        totalCobrado = cant * pre,
-                        metodoPago = sala.metodoPago,
-                        comprobanteUri = rutaComprobanteActual,
-                        creadoPor = usuarioActual,
-                        eliminado = false
-                    )
-                    database.child("registros").child(nuevoId).setValue(pEntrada)
-                    database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
+                if (!esNueva && itemCat != null) {
+                    btnAgregarPedido.isEnabled = false
+                    database.descontarStock(itemCat.first, cant) { anterior, actual ->
+                        btnAgregarPedido.isEnabled = true
+                        if (anterior == null || actual == null) {
+                            Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
+                        } else {
+                            registrarPedido()
+                        }
+                    }
+                } else {
+                    registrarPedido()
                 }
             } else {
                 Toast.makeText(this, "Ingresa nombre y precio válido", Toast.LENGTH_SHORT).show()
@@ -4307,6 +4297,19 @@ class MainActivity : AppCompatActivity() {
             val montoEfec = if (metodo.startsWith("Mixto", true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodo == "Efectivo") precio else 0.0
             val montoQR = if (metodo.startsWith("Mixto", true)) maxOf(0.0, precio - montoEfec) else if (metodo.contains("QR", true)) precio else 0.0
 
+            val horaAnterior = sala.horaFinProgramada
+            val duracionNueva = if (tiempoStr.isBlank()) null else convertirTiempoAMilisegundos(tiempoStr)
+            if (tiempoStr.isNotBlank() && (duracionNueva == null || duracionNueva <= 0)) {
+                etTiempo.error = "Ingresa una duración válida"
+                return@setOnClickListener
+            }
+            if (duracionNueva != null) {
+                val fin = System.currentTimeMillis() + duracionNueva
+                sala.tiempoRestanteMillis = duracionNueva
+                sala.endTimeMillis = fin
+                sala.horaFinProgramada = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(fin))
+            }
+
             sala.cliente = cliente
             sala.celular = celular
             sala.pelicula = pelicula
@@ -4317,27 +4320,39 @@ class MainActivity : AppCompatActivity() {
             sala.comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null
 
             database.child("salas").child(sala.id.toString()).setValue(sala)
-            actualizarRegistroDeSala(sala)
+                .addOnSuccessListener {
+                    actualizarRegistroDeSala(sala)
+                    if (duracionNueva != null) {
+                        sala.endTimeMillis?.let { AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, it) }
+                    }
 
-            val catSala = when {
-                sala.seccionNombre.isNotBlank() -> sala.seccionNombre
-                sala.id < 100 -> "Minicine"
-                sala.id in 101..199 -> "Autitos"
-                else -> "Just Dance"
-            }
-            roomAuditManager.registrarAccionSala(
-                tipoAccion = "EDICION_PARAMETROS",
-                salaId = sala.id.toString(),
-                salaNombre = sala.nombre,
-                categoria = catSala,
-                tiempoMinutos = 0,
-                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this),
-                usuarioRol = "Administrador",
-                detalles = "Parámetros actualizados: $cliente | $precio Bs ($metodo)"
-            )
+                    val catSala = when {
+                        sala.seccionNombre.isNotBlank() -> sala.seccionNombre
+                        sala.id < 100 -> "Minicine"
+                        sala.id in 101..199 -> "Autitos"
+                        else -> "Just Dance"
+                    }
+                    roomAuditManager.registrarAccionSala(
+                        tipoAccion = when {
+                            duracionNueva == null -> "EDICION_PARAMETROS"
+                            horaAnterior.isNullOrBlank() -> "ASIGNAR_TIEMPO"
+                            else -> "CAMBIO_TIEMPO"
+                        },
+                        salaId = sala.id.toString(),
+                        salaNombre = sala.nombre,
+                        categoria = catSala,
+                        tiempoMinutos = ((duracionNueva ?: 0L) / 60_000).toInt(),
+                        usuarioNombre = PresenciaManager.obtenerNombreUsuario(this),
+                        usuarioRol = "Administrador",
+                        detalles = if (duracionNueva == null) "Cliente: $cliente | $precio Bs ($metodo)"
+                        else "Salida: ${horaAnterior ?: "Por asignar"} → ${sala.horaFinProgramada}"
+                    )
 
-            Toast.makeText(this, "✅ Cambios guardados y sincronizados en registros", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+                    Toast.makeText(this, "✅ Cambios guardados y sincronizados en registros", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                }.addOnFailureListener {
+                    Toast.makeText(this, "No se pudieron guardar los cambios de la sala.", Toast.LENGTH_LONG).show()
+                }
         }
 
         etPrecioSala.addTextChangedListener(object : TextWatcher {
@@ -4373,103 +4388,118 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 fun ejecutarGuardadoAdmin() {
-                    val duracionMillis = convertirTiempoAMilisegundos(tiempoStr) ?: (60 * 60 * 1000L)
-                    val cal = Calendar.getInstance()
-                    val horaInicio = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
-                    cal.add(Calendar.MILLISECOND, duracionMillis.toInt())
-                    val horaFin = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
+                    val pedidosPendientes = sala.pedidos.map { it.copy() }
+                    btnConfirmar.isEnabled = false
+                    btnAgregarPedido.isEnabled = false
+                    database.descontarPedidos(pedidosPendientes) { descontado ->
+                        if (!descontado) {
+                            btnConfirmar.isEnabled = true
+                            btnAgregarPedido.isEnabled = true
+                            Toast.makeText(this, "Stock insuficiente o no se pudieron confirmar los pedidos.", Toast.LENGTH_LONG).show()
+                            return@descontarPedidos
+                        }
+                        val duracionMillis = convertirTiempoAMilisegundos(tiempoStr) ?: (60 * 60 * 1000L)
+                        val cal = Calendar.getInstance()
+                        val horaInicio = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
+                        cal.add(Calendar.MILLISECOND, duracionMillis.toInt())
+                        val horaFin = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
 
-                    val montoEfec = if (metodo.startsWith("Mixto", true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodo == "Efectivo") precio else 0.0
-                    val montoQR = if (metodo.startsWith("Mixto", true)) maxOf(0.0, precio - montoEfec) else if (metodo.contains("QR", true)) precio else 0.0
+                        val montoEfec = if (metodo.startsWith("Mixto", true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodo == "Efectivo") precio else 0.0
+                        val montoQR = if (metodo.startsWith("Mixto", true)) maxOf(0.0, precio - montoEfec) else if (metodo.contains("QR", true)) precio else 0.0
 
-                    sala.estado = EstadoSala.OCUPADA
-                    sala.cliente = cliente
-                    sala.celular = celular
-                    sala.pelicula = pelicula
-                    sala.horaFinProgramada = horaFin
-                    sala.endTimeMillis = System.currentTimeMillis() + duracionMillis
-                    sala.precioCobrado = precio
-                    sala.metodoPago = metodo
-                    sala.montoEfectivo = montoEfec
-                    sala.montoQR = montoQR
-                    sala.comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null
+                        sala.estado = EstadoSala.OCUPADA
+                        sala.cliente = cliente
+                        sala.celular = celular
+                        sala.pelicula = pelicula
+                        sala.horaFinProgramada = horaFin
+                        sala.endTimeMillis = System.currentTimeMillis() + duracionMillis
+                        sala.precioCobrado = precio
+                        sala.metodoPago = metodo
+                        sala.montoEfectivo = montoEfec
+                        sala.montoQR = montoQR
+                        sala.comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null
 
-                    database.child("salas").child(sala.id.toString()).setValue(sala)
-                    AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, sala.endTimeMillis!!)
+                        val cambios = mutableMapOf<String, Any?>("salas/${sala.id}" to sala)
+                        if (reservaPrevia != null) cambios["reservas/${reservaPrevia.idFirebase}"] = null
+                        database.updateChildren(cambios).addOnSuccessListener {
+                            AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, sala.endTimeMillis!!)
 
-                    // Registrar en Auditoría de Salas con Trazabilidad de Dispositivo
-                    val catSala = when {
-                        sala.seccionNombre.isNotBlank() -> sala.seccionNombre
-                        sala.id < 100 -> "Minicine"
-                        sala.id in 101..199 -> "Autitos"
-                        else -> "Just Dance"
+                            // Registrar en Auditoría de Salas con Trazabilidad de Dispositivo
+                            val catSala = when {
+                                sala.seccionNombre.isNotBlank() -> sala.seccionNombre
+                                sala.id < 100 -> "Minicine"
+                                sala.id in 101..199 -> "Autitos"
+                                else -> "Just Dance"
+                            }
+                            roomAuditManager.registrarAccionSala(
+                                tipoAccion = "INICIO_TIEMPO",
+                                salaId = sala.id.toString(),
+                                salaNombre = sala.nombre,
+                                categoria = catSala,
+                                tiempoMinutos = (duracionMillis / (60 * 1000)).toInt(),
+                                usuarioNombre = usuarioActual.ifBlank { "Administrador" },
+                                usuarioRol = "Administrador",
+                                detalles = "Salida: $horaFin | Cliente: $cliente | Película/Juego: $pelicula | Cobro: $precio Bs ($metodo)"
+                            )
+
+                            val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
+                            val key = database.child("registros").push().key ?: ""
+                            val nuevaEntrada = RegistroEntry(
+                                idFirebase = key,
+                                tipo = when {
+                                    sala.seccionNombre.isNotBlank() -> sala.seccionNombre
+                                    sala.id < 100 -> "Minicine"
+                                    sala.id in 101..199 -> "Autitos"
+                                    else -> "Just Dance"
+                                },
+                                nombreElemento = sala.nombre,
+                                cliente = cliente,
+                                celular = celular,
+                                peliculaJuego = pelicula,
+                                tiempoConfigurado = tiempoStr.ifEmpty { "1:00" },
+                                fechaHora = fechaHora,
+                                totalCobrado = precio,
+                                metodoPago = metodo,
+                                montoEfectivo = montoEfec,
+                                montoQR = montoQR,
+                                comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null,
+                                creadoPor = usuarioActual,
+                                eliminado = false
+                            )
+                            database.child("registros").child(key).setValue(nuevaEntrada)
+                            database.child("auditoria_registros").child(key).setValue(nuevaEntrada)
+
+                            for (p in sala.pedidos) {
+                                val pKey = database.child("registros").push().key ?: continue
+                                val pEntrada = RegistroEntry(
+                                    idFirebase = pKey,
+                                    tipo = "Consumo",
+                                    nombreElemento = "Consumo ${sala.nombre}",
+                                    cliente = cliente,
+                                    celular = celular,
+                                    fechaHora = fechaHora,
+                                    pedidos = "${p.cantidad}x ${p.nombre} (${p.subtotal()} Bs)",
+                                    totalCobrado = p.subtotal(),
+                                    metodoPago = metodo,
+                                    montoEfectivo = if (metodo == "Efectivo") p.subtotal() else 0.0,
+                                    montoQR = if (metodo.contains("QR", true)) p.subtotal() else 0.0,
+                                    comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null,
+                                    creadoPor = usuarioActual,
+                                    eliminado = false
+                                )
+                                database.child("registros").child(pKey).setValue(pEntrada)
+                                database.child("auditoria_registros").child(pKey).setValue(pEntrada)
+                            }
+
+                            Toast.makeText(this, "${sala.nombre} iniciada con éxito", Toast.LENGTH_SHORT).show()
+                            dialog.dismiss()
+                        }.addOnFailureListener {
+                            database.devolverPedidos(pedidosPendientes)
+                            btnConfirmar.isEnabled = true
+                            btnAgregarPedido.isEnabled = true
+                            Toast.makeText(this, "No se pudo iniciar la sala.", Toast.LENGTH_LONG).show()
+                        }
                     }
-                    roomAuditManager.registrarAccionSala(
-                        tipoAccion = "INICIO_TIEMPO",
-                        salaId = sala.id.toString(),
-                        salaNombre = sala.nombre,
-                        categoria = catSala,
-                        tiempoMinutos = (duracionMillis / (60 * 1000)).toInt(),
-                        usuarioNombre = "Admin",
-                        usuarioRol = "Administrador",
-                        detalles = "Cliente: $cliente | Película/Juego: $pelicula | Cobro: $precio Bs ($metodo)"
-                    )
-
-                    val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-                    val key = database.child("registros").push().key ?: ""
-                    val nuevaEntrada = RegistroEntry(
-                        idFirebase = key,
-                        tipo = when {
-                            sala.seccionNombre.isNotBlank() -> sala.seccionNombre
-                            sala.id < 100 -> "Minicine"
-                            sala.id in 101..199 -> "Autitos"
-                            else -> "Just Dance"
-                        },
-                        nombreElemento = sala.nombre,
-                        cliente = cliente,
-                        celular = celular,
-                        peliculaJuego = pelicula,
-                        tiempoConfigurado = tiempoStr.ifEmpty { "1:00" },
-                        fechaHora = fechaHora,
-                        totalCobrado = precio,
-                        metodoPago = metodo,
-                        montoEfectivo = montoEfec,
-                        montoQR = montoQR,
-                        comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null,
-                        creadoPor = usuarioActual,
-                        eliminado = false
-                    )
-                    database.child("registros").child(key).setValue(nuevaEntrada)
-                    database.child("auditoria_registros").child(key).setValue(nuevaEntrada)
-
-                    for (p in sala.pedidos) {
-                        val pKey = database.child("registros").push().key ?: continue
-                        val pEntrada = RegistroEntry(
-                            idFirebase = pKey,
-                            tipo = "Consumo",
-                            nombreElemento = "Consumo ${sala.nombre}",
-                            cliente = cliente,
-                            celular = celular,
-                            fechaHora = fechaHora,
-                            pedidos = "${p.cantidad}x ${p.nombre} (${p.subtotal()} Bs)",
-                            totalCobrado = p.subtotal(),
-                            metodoPago = metodo,
-                            montoEfectivo = if (metodo == "Efectivo") p.subtotal() else 0.0,
-                            montoQR = if (metodo.contains("QR", true)) p.subtotal() else 0.0,
-                            comprobanteUri = if (metodo.contains("QR", true) || metodo.startsWith("Mixto", true)) rutaComprobanteActual else null,
-                            creadoPor = usuarioActual,
-                            eliminado = false
-                        )
-                        database.child("registros").child(pKey).setValue(pEntrada)
-                        database.child("auditoria_registros").child(pKey).setValue(pEntrada)
-                    }
-
-                    if (reservaPrevia != null) {
-                        database.child("reservas").child(reservaPrevia.idFirebase).removeValue()
-                    }
-
-                    Toast.makeText(this, "${sala.nombre} iniciada con éxito", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
                 }
 
                 if ((rgMetodoPago.checkedRadioButtonId == R.id.rbPagoQR || rgMetodoPago.checkedRadioButtonId == R.id.rbPagoMixto) && rutaComprobanteActual.isNullOrEmpty()) {
@@ -5022,44 +5052,48 @@ class MainActivity : AppCompatActivity() {
                         val total = precio * cant
                         val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
 
-                        // 1. Reducir stock
-                        val nuevoStock = stockActual - cant
-                        database.child("productos_catalogo").child(barcode).child("stock_actual").setValue(nuevoStock)
+                        database.descontarStock(barcode, cant) { stockPrevio, nuevoStock ->
+                            if (stockPrevio == null || nuevoStock == null) {
+                                Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
+                                return@descontarStock
+                            }
+                            // 2. Registrar venta
+                            val regKey = database.child("registros").push().key ?: ""
+                            val ventaEntry = RegistroEntry(
+                                idFirebase = regKey,
+                                tipo = "Venta Directa",
+                                nombreElemento = "Venta OTG Mostrador",
+                                cliente = "Venta Mostrador OTG",
+                                celular = "S/N",
+                                fechaHora = now,
+                                pedidos = "${cant}x $nombre ($total Bs)",
+                                totalCobrado = total,
+                                metodoPago = metodo,
+                                creadoPor = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifBlank { "Administrador" },
+                                eliminado = false
+                            )
+                            database.updateChildren(mapOf(
+                                "registros/$regKey" to ventaEntry,
+                                "auditoria_registros/$regKey" to ventaEntry
+                            ))
 
-                        // 2. Registrar venta
-                        val regKey = database.child("registros").push().key ?: ""
-                        val ventaEntry = RegistroEntry(
-                            idFirebase = regKey,
-                            tipo = "Venta Directa",
-                            nombreElemento = "Venta OTG Mostrador",
-                            cliente = "Venta Mostrador OTG",
-                            celular = "S/N",
-                            fechaHora = now,
-                            pedidos = "${cant}x $nombre ($total Bs)",
-                            totalCobrado = total,
-                            metodoPago = metodo,
-                            creadoPor = "Admin OTG (${DeviceInfoProvider.getDeviceModel()})",
-                            eliminado = false
-                        )
-                        database.child("registros").child(regKey).setValue(ventaEntry)
-                        database.child("auditoria_registros").child(regKey).setValue(ventaEntry)
+                            // 3. Auditoría de producto
+                            productAuditManager.registrarAuditoriaProducto(
+                                tipoOperacion = "VENTA_DESCUENTO",
+                                codigoBarras = barcode,
+                                nombreProducto = nombre,
+                                categoria = categoria,
+                                precioAnterior = precio,
+                                precioNuevo = precio,
+                                stockAnterior = stockPrevio.toInt(),
+                                stockNuevo = nuevoStock.toInt(),
+                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifBlank { "Administrador" },
+                                usuarioRol = "Administrador",
+                                detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
+                            )
 
-                        // 3. Auditoría de producto
-                        productAuditManager.registrarAuditoriaProducto(
-                            tipoOperacion = "VENTA_DESCUENTO",
-                            codigoBarras = barcode,
-                            nombreProducto = nombre,
-                            categoria = categoria,
-                            precioAnterior = precio,
-                            precioNuevo = precio,
-                            stockAnterior = stockActual,
-                            stockNuevo = nuevoStock,
-                            usuarioNombre = "Admin",
-                            usuarioRol = "Administrador",
-                            detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
-                        )
-
-                        Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                        }
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()

@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.os.Build
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.Transaction
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
@@ -52,6 +55,10 @@ object PresenciaManager {
             .apply()
         nombreUsuarioActual = nombre.trim()
         rolUsuarioActual = rol
+        if (usuarioActualId.isNotEmpty()) {
+            FirebaseDatabase.getInstance().getReference("presencia_usuarios").child(usuarioActualId)
+                .updateChildren(mapOf("nombre" to nombreUsuarioActual, "rol" to rolUsuarioActual))
+        }
         actualizarPresenciaEnFirebase(true)
     }
 
@@ -73,6 +80,17 @@ object PresenciaManager {
             val connectedRef = database.getReference(".info/connected")
             val userRef = database.getReference("presencia_usuarios").child(usuarioActualId)
 
+            userRef.child("nombre").addValueEventListener(object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val nombre = snapshot.getValue(String::class.java)?.takeIf { it.isNotBlank() } ?: return
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_USER_NAME, nombre).apply()
+                    nombreUsuarioActual = nombre
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            })
+
             connectedRef.addValueEventListener(object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
                     try {
@@ -91,8 +109,6 @@ object PresenciaManager {
 
                             val datosConexion = mapOf(
                                 "id" to usuarioActualId,
-                                "nombre" to if (nombreUsuarioActual.isNotBlank()) nombreUsuarioActual else "Usuario $usuarioActualId",
-                                "rol" to rolUsuarioActual,
                                 "app" to nombreApp,
                                 "enLinea" to true,
                                 "ultimaConexion" to ServerValue.TIMESTAMP,
@@ -101,6 +117,9 @@ object PresenciaManager {
                                 "seccionActual" to "Tablero"
                             )
                             userRef.updateChildren(datosConexion)
+                            if (nombreUsuarioActual.isNotBlank()) {
+                                userRef.child("nombre").inicializarNombre(nombreUsuarioActual)
+                            }
                         }
                     } catch (e: Exception) {
                         e.printStackTrace()
@@ -133,8 +152,6 @@ object PresenciaManager {
 
             val datos = mapOf(
                 "id" to usuarioActualId,
-                "nombre" to if (nombreUsuarioActual.isNotBlank()) nombreUsuarioActual else "Usuario $usuarioActualId",
-                "rol" to rolUsuarioActual,
                 "app" to nombreApp,
                 "enLinea" to enLinea,
                 "ultimaConexion" to ServerValue.TIMESTAMP,
@@ -146,4 +163,18 @@ object PresenciaManager {
             e.printStackTrace()
         }
     }
+}
+
+private fun DatabaseReference.inicializarNombre(nombre: String) {
+    runTransaction(object : Transaction.Handler {
+        override fun doTransaction(datos: MutableData): Transaction.Result {
+            if (!datos.getValue(String::class.java).isNullOrBlank()) return Transaction.success(datos)
+            datos.value = nombre
+            return Transaction.success(datos)
+        }
+
+        override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+            if (error != null) android.util.Log.w("Presencia", "No se pudo iniciar el nombre", error.toException())
+        }
+    }, false)
 }

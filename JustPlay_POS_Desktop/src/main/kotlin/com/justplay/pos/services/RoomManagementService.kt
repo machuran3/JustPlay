@@ -124,6 +124,16 @@ class RoomManagementService(
         if (roomUpdated) {
             // Sincronizar inmediatamente a /registros y /auditoria_registros para que refleje el nuevo precio
             roomRepository.updateRoomRecordSession(updated)
+            if (newEndTime != existing.endTimeMillis) {
+                roomRepository.logRoomAudit(
+                    actionType = if (existing.endTimeMillis == null) "ASIGNAR_TIEMPO" else "CAMBIO_TIEMPO",
+                    roomId = roomId.toString(),
+                    roomName = existing.nombre,
+                    category = existing.categoria,
+                    durationMinutes = extraDurationMinutes ?: 0,
+                    details = "Salida: ${existing.horaFinProgramada ?: "Por asignar"} → $newHoraFin"
+                )
+            }
         }
         return roomUpdated
     }

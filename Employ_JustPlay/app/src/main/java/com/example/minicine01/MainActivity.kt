@@ -2201,39 +2201,61 @@ class MainActivity : AppCompatActivity() {
                             return@addOnSuccessListener
                         }
 
-                        // Si el código cambió, eliminar el código anterior de Firebase
-                        if (codigoCambio) {
-                            database.child("productos_catalogo").child(codigoExistente!!).removeValue()
-                        }
-
-                        val map = mapOf(
+                        val map = mutableMapOf<String, Any>(
                             "codigo_barras" to code,
                             "nombre" to name,
                             "gramaje" to gramaje,
                             "precio_unitario" to price,
-                            "stock_actual" to stock,
                             "categoria" to cat,
                             "activo" to true,
                             "fecha_actualizacion" to now
                         )
-                        database.child("productos_catalogo").child(code).setValue(map)
+                        val cambiarStock = esNuevo || stock != stockExistente
+                        val incremento = if (!esNuevo && cambiarStock && rawStock.startsWith("+")) {
+                            stock - stockExistente
+                        } else null
 
-                        // Registro en Auditoría con Trazabilidad de Empleado y Dispositivo
-                        productAuditManager.registrarAuditoriaProducto(
-                            tipoOperacion = if (esNuevo) "CREACION" else if (codigoCambio) "MIGRACION_CODIGO" else "EDICION",
-                            codigoBarras = code,
-                            nombreProducto = name,
-                            categoria = cat,
-                            precioAnterior = if (esNuevo) 0.0 else precioExistente,
-                            precioNuevo = price,
-                            stockAnterior = if (esNuevo) 0 else stockExistente,
-                            stockNuevo = stock,
-                            usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" },
-                            usuarioRol = "Empleado",
-                            detalles = if (esNuevo) "Producto registrado por Empleado" else if (codigoCambio) "Código migrado de $codigoExistente a $code" else "Precio/Stock/Gramaje modificado por Empleado"
-                        )
+                        fun registrarCambios(anterior: Int, actual: Int) {
+                            productAuditManager.registrarAuditoriaProducto(
+                                tipoOperacion = when {
+                                    esNuevo -> "CREACION"
+                                    codigoCambio -> "MIGRACION_CODIGO"
+                                    anterior != actual -> "AJUSTE_STOCK"
+                                    else -> "EDICION"
+                                },
+                                codigoBarras = code,
+                                nombreProducto = name,
+                                categoria = cat,
+                                precioAnterior = if (esNuevo) 0.0 else precioExistente,
+                                precioNuevo = price,
+                                stockAnterior = anterior,
+                                stockNuevo = actual,
+                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" },
+                                usuarioRol = "Empleado",
+                                detalles = if (esNuevo) "Producto registrado por Empleado" else if (codigoCambio) "Código migrado de $codigoExistente a $code" else "Precio/Stock/Gramaje modificado por Empleado"
+                            )
 
-                        Toast.makeText(this@MainActivity, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
+                        }
+                        val catalogo = database.child("productos_catalogo")
+                        if (codigoCambio) {
+                            val anterior = snap.child(codigoExistente!!)
+                            val stockReal = anterior.child("stock_actual").getValue(Int::class.java)
+                                ?: anterior.child("currentStock").getValue(Int::class.java) ?: stockExistente
+                            val nuevoStock = incremento?.let { stockReal + it } ?: if (cambiarStock) stock else stockReal
+                            val datos = anterior.children.associate { it.key.orEmpty() to it.value }.toMutableMap()
+                            datos.putAll(map)
+                            datos["stock_actual"] = nuevoStock
+                            catalogo.updateChildren(mapOf(codigoExistente to null, code to datos))
+                                .addOnSuccessListener { registrarCambios(stockReal, nuevoStock) }
+                                .addOnFailureListener { Toast.makeText(this@MainActivity, "No se pudo cambiar el código.", Toast.LENGTH_LONG).show() }
+                        } else {
+                            catalogo.child(code).guardarProductoConStock(map, stock.takeIf { cambiarStock }, incremento) { anterior, actual ->
+                                if (anterior == null || actual == null) {
+                                    Toast.makeText(this@MainActivity, "No se pudo guardar el producto.", Toast.LENGTH_LONG).show()
+                                } else registrarCambios(anterior, actual)
+                            }
+                        }
                     }.addOnFailureListener {
                         Toast.makeText(this@MainActivity, "Error al verificar duplicados: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -2858,43 +2880,59 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                val nuevoId = database.child("registros").push().key ?: ""
-                val nuevoPedido = Pedido(nuevoId, cant, nomStr, precStr.toDouble(), false)
-                sala.pedidos.add(nuevoPedido)
-                dibujarCheckboxPedido(nuevoPedido)
-                refrescarTotalUI()
-
-                if (!esNueva) {
-                    if (itemCat != null) {
-                        val (barcode, stock) = itemCat
-                        val nuevoStock = maxOf(0, stock - cant)
-                        database.child("productos_catalogo").child(barcode).child("stock_actual").setValue(nuevoStock)
-                    }
-                    database.child("salas").child(sala.id.toString()).setValue(sala)
-                    
-                    val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
-                    val pEntrada = RegistroEntry(
-                        idFirebase = nuevoId,
-                        tipo = "Consumo",
-                        nombreElemento = sala.nombre,
-                        cliente = sala.cliente ?: "",
-                        celular = sala.celular,
-                        peliculaJuego = sala.pelicula,
-                        tiempoConfigurado = "N/A",
-                        fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
-                        pedidos = "${nuevoPedido.cantidad}x ${nuevoPedido.nombre}",
-                        totalCobrado = nuevoPedido.subtotal(),
-                        metodoPago = sala.metodoPago,
-                        comprobanteUri = sala.comprobanteUri,
-                        creadoPor = usuarioActual,
-                        eliminado = false
-                    )
-                    database.child("registros").child(nuevoId).setValue(pEntrada)
-                    database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
+                val precioPedido = precStr.toDoubleOrNull()
+                if (cant <= 0 || precioPedido == null || precioPedido < 0) {
+                    Toast.makeText(this, "Cantidad o precio inválido.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
                 }
-                etPedCantidad.text.clear()
-                etPedNombre.text.clear()
-                etPedPrecio.text.clear()
+                fun registrarPedido() {
+                    val nuevoId = database.child("registros").push().key ?: ""
+                    val nuevoPedido = Pedido(nuevoId, cant, nomStr, precioPedido, false, itemCat?.first.orEmpty())
+                    sala.pedidos.add(nuevoPedido)
+                    dibujarCheckboxPedido(nuevoPedido)
+                    refrescarTotalUI()
+
+                    if (!esNueva) {
+                        database.child("salas").child(sala.id.toString()).setValue(sala)
+                    
+                        val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
+                        val pEntrada = RegistroEntry(
+                            idFirebase = nuevoId,
+                            tipo = "Consumo",
+                            nombreElemento = sala.nombre,
+                            cliente = sala.cliente ?: "",
+                            celular = sala.celular,
+                            peliculaJuego = sala.pelicula,
+                            tiempoConfigurado = "N/A",
+                            fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
+                            pedidos = "${nuevoPedido.cantidad}x ${nuevoPedido.nombre}",
+                            totalCobrado = nuevoPedido.subtotal(),
+                            metodoPago = sala.metodoPago,
+                            comprobanteUri = sala.comprobanteUri,
+                            creadoPor = usuarioActual,
+                            eliminado = false
+                        )
+                        database.child("registros").child(nuevoId).setValue(pEntrada)
+                        database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
+                    }
+                    etPedCantidad.text.clear()
+                    etPedNombre.text.clear()
+                    etPedPrecio.text.clear()
+                }
+
+                if (!esNueva && itemCat != null) {
+                    btnAgregarPedido.isEnabled = false
+                    database.descontarStock(itemCat.first, cant) { anterior, actual ->
+                        btnAgregarPedido.isEnabled = true
+                        if (anterior == null || actual == null) {
+                            Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
+                        } else {
+                            registrarPedido()
+                        }
+                    }
+                } else {
+                    registrarPedido()
+                }
             } else {
                 Toast.makeText(this, "Llene todos los datos del producto", Toast.LENGTH_SHORT).show()
             }
@@ -2903,7 +2941,9 @@ class MainActivity : AppCompatActivity() {
         fun registrarGuardadoSala(
             sala: Sala,
             tiempoStr: String,
-            metodoPago: String
+            metodoPago: String,
+            tipoEdicion: String,
+            salidaAnterior: String?
         ) {
             val nombreCliente = sala.cliente.orEmpty()
             val montoEfec = sala.montoEfectivo
@@ -2918,14 +2958,17 @@ class MainActivity : AppCompatActivity() {
 
             // Registrar en Auditoría de Salas con Trazabilidad de Dispositivo
             roomAuditManager.registrarAccionSala(
-                tipoAccion = if (esNueva) "INICIO_TIEMPO" else "MODIFICAR_SALA",
+                tipoAccion = when {
+                    esNueva -> "INICIO_TIEMPO"
+                    else -> tipoEdicion
+                },
                 salaId = sala.id.toString(),
                 salaNombre = sala.nombre,
                 categoria = tipoSala,
                 tiempoMinutos = ((sala.tiempoRestanteMillis ?: 0L) / 60_000).toInt(),
                 usuarioNombre = usuarioActual,
                 usuarioRol = "Empleado",
-                detalles = "Cliente: ${sala.cliente ?: "N/A"} | Precio: ${sala.precioCobrado} Bs ($metodoPago)"
+                detalles = "Cliente: ${sala.cliente ?: "N/A"} | Precio: ${sala.precioCobrado} Bs ($metodoPago) | Salida: ${salidaAnterior ?: "Por asignar"} → ${sala.horaFinProgramada ?: "Por asignar"}"
             )
 
             if (esNueva) {
@@ -2990,6 +3033,13 @@ class MainActivity : AppCompatActivity() {
             duracionMillis: Long?,
             metodoPago: String
         ) {
+            val salidaAnterior = sala.horaFinProgramada
+            val cambioTiempo = esNueva || duracionMillis != sala.tiempoRestanteMillis
+            val tipoEdicion = when {
+                !cambioTiempo -> "MODIFICAR_SALA"
+                sala.endTimeMillis == null && duracionMillis != null -> "ASIGNAR_TIEMPO"
+                else -> "CAMBIO_TIEMPO"
+            }
             val salaActualizada = sala.copy(pedidos = sala.pedidos.map { it.copy() }.toMutableList())
             salaActualizada.cliente = nombreCliente
             salaActualizada.celular = celularCliente
@@ -3006,7 +3056,7 @@ class MainActivity : AppCompatActivity() {
 
             salaActualizada.tiempoRestanteMillis = duracionMillis
 
-            if (duracionMillis != null) {
+            if (cambioTiempo && duracionMillis != null) {
                 val ahora = System.currentTimeMillis()
                 val tiempoFin = ahora + duracionMillis
                 salaActualizada.endTimeMillis = tiempoFin
@@ -3014,7 +3064,7 @@ class MainActivity : AppCompatActivity() {
                 val cal = Calendar.getInstance()
                 cal.timeInMillis = tiempoFin
                 salaActualizada.horaFinProgramada = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
-            } else {
+            } else if (cambioTiempo) {
                 salaActualizada.horaFinProgramada = "Tiempo por asignar"
                 salaActualizada.endTimeMillis = null
             }
@@ -3027,14 +3077,23 @@ class MainActivity : AppCompatActivity() {
             val controlesGuardado = listOf(btnConfirmar, btnCancelar, btnAgregarPedido) +
                 llListaPedidos.descendants.filter { it.isClickable }.toList()
             controlesGuardado.forEach { it.isEnabled = false }
-            database.updateChildren(cambios).addOnCompleteListener { resultado ->
-                if (resultado.isSuccessful) {
-                    registrarGuardadoSala(salaActualizada, tiempoStr, metodoPago)
-                    dialog.dismiss()
-                } else {
+            val pedidosPendientes = if (esNueva) salaActualizada.pedidos else emptyList()
+            database.descontarPedidos(pedidosPendientes) { descontado ->
+                if (!descontado) {
                     controlesGuardado.forEach { it.isEnabled = true }
-                    Log.e("Employ_JustPlay", "Error al guardar la sala ${salaActualizada.id}", resultado.exception)
-                    Toast.makeText(this, "No se pudo guardar la sala. Intenta de nuevo.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Stock insuficiente o no se pudieron confirmar los pedidos.", Toast.LENGTH_LONG).show()
+                    return@descontarPedidos
+                }
+                database.updateChildren(cambios).addOnCompleteListener { resultado ->
+                    if (resultado.isSuccessful) {
+                        registrarGuardadoSala(salaActualizada, tiempoStr, metodoPago, tipoEdicion, salidaAnterior)
+                        dialog.dismiss()
+                    } else {
+                        database.devolverPedidos(pedidosPendientes)
+                        controlesGuardado.forEach { it.isEnabled = true }
+                        Log.e("Employ_JustPlay", "Error al guardar la sala ${salaActualizada.id}", resultado.exception)
+                        Toast.makeText(this, "No se pudo guardar la sala. Intenta de nuevo.", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -3605,43 +3664,45 @@ class MainActivity : AppCompatActivity() {
                         val total = precio * cant
                         val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
 
-                        // 1. Reducir stock
-                        val nuevoStock = stockActual - cant
-                        database.child("productos_catalogo").child(barcode).child("stock_actual").setValue(nuevoStock)
+                        database.descontarStock(barcode, cant) { stockPrevio, nuevoStock ->
+                            if (stockPrevio == null || nuevoStock == null) {
+                                Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
+                                return@descontarStock
+                            }
+                            // 2. Registrar venta
+                            val regKey = database.child("registros").push().key ?: ""
+                            val ventaEntry = RegistroEntry(
+                                idFirebase = regKey,
+                                tipo = "Venta Directa",
+                                nombreElemento = "Venta OTG Mostrador",
+                                cliente = "Venta Mostrador OTG",
+                                celular = "S/N",
+                                fechaHora = now,
+                                pedidos = "${cant}x $nombre ($total Bs)",
+                                totalCobrado = total,
+                                metodoPago = metodo,
+                                creadoPor = "${PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" }} (OTG ${DeviceInfoProvider.getDeviceModel()})",
+                                eliminado = false
+                            )
+                            database.child("registros").child(regKey).setValue(ventaEntry)
 
-                        // 2. Registrar venta
-                        val regKey = database.child("registros").push().key ?: ""
-                        val ventaEntry = RegistroEntry(
-                            idFirebase = regKey,
-                            tipo = "Venta Directa",
-                            nombreElemento = "Venta OTG Mostrador",
-                            cliente = "Venta Mostrador OTG",
-                            celular = "S/N",
-                            fechaHora = now,
-                            pedidos = "${cant}x $nombre ($total Bs)",
-                            totalCobrado = total,
-                            metodoPago = metodo,
-                            creadoPor = "${PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" }} (OTG ${DeviceInfoProvider.getDeviceModel()})",
-                            eliminado = false
-                        )
-                        database.child("registros").child(regKey).setValue(ventaEntry)
+                            // 3. Auditoría de producto
+                            productAuditManager.registrarAuditoriaProducto(
+                                tipoOperacion = "VENTA_DESCUENTO",
+                                codigoBarras = barcode,
+                                nombreProducto = nombre,
+                                categoria = categoria,
+                                precioAnterior = precio,
+                                precioNuevo = precio,
+                                stockAnterior = stockPrevio.toInt(),
+                                stockNuevo = nuevoStock.toInt(),
+                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" },
+                                usuarioRol = "Empleado",
+                                detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
+                            )
 
-                        // 3. Auditoría de producto
-                        productAuditManager.registrarAuditoriaProducto(
-                            tipoOperacion = "VENTA_DESCUENTO",
-                            codigoBarras = barcode,
-                            nombreProducto = nombre,
-                            categoria = categoria,
-                            precioAnterior = precio,
-                            precioNuevo = precio,
-                            stockAnterior = stockActual,
-                            stockNuevo = nuevoStock,
-                            usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" },
-                            usuarioRol = "Empleado",
-                            detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
-                        )
-
-                        Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                        }
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()

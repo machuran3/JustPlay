@@ -449,6 +449,7 @@ class PosManagementManager(
         container.addView(llSeccionesDinamicas)
 
         val mapaInputsDinamicos = mutableMapOf<String, Pair<SeccionSala, EditText>>()
+        val preciosAnteriores = mutableMapOf<String, Double>()
 
         // Cargar valores actuales de Firebase (config_precios y secciones_salas)
         database.child("secciones_salas").get().addOnSuccessListener { snapSec ->
@@ -460,6 +461,9 @@ class PosManagementManager(
                 val pJustDance = snapPrecios.child("precio_just_dance").getValue(Double::class.java)
                     ?: snapPrecios.child("precio_just_dance").getValue(Long::class.java)?.toDouble() ?: 15.0
 
+                preciosAnteriores["minicine"] = pMinicine
+                preciosAnteriores["autitos"] = pVolantes
+                preciosAnteriores["just_dance"] = pJustDance
                 etMinicine.setText(pMinicine.toString())
                 etVolantes.setText(pVolantes.toString())
                 etJustDance.setText(pJustDance.toString())
@@ -493,6 +497,7 @@ class PosManagementManager(
                     }
                     llSeccionesDinamicas.addView(tvSec)
                     llSeccionesDinamicas.addView(etSec)
+                    preciosAnteriores[sec.id] = precioGuardado
                     mapaInputsDinamicos[sec.id] = Pair(sec, etSec)
                 }
             }
@@ -517,6 +522,14 @@ class PosManagementManager(
                     "actualizado_por" to "Admin"
                 )
 
+                val tarifas = mutableMapOf(
+                    "minicine" to ("Minicine" to nuevoMinicine),
+                    "autitos" to ("Autitos" to nuevoVolantes),
+                    "just_dance" to ("Just Dance" to nuevoJustDance)
+                )
+                val usuario = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" }
+                updateMap["actualizado_por"] = usuario
+
                 BasePriceConfig.precioMinicine = nuevoMinicine
                 BasePriceConfig.precioVolantes = nuevoVolantes
                 BasePriceConfig.precioJustDance = nuevoJustDance
@@ -529,6 +542,7 @@ class PosManagementManager(
                 for ((secId, pair) in mapaInputsDinamicos) {
                     val (sec, et) = pair
                     val precioVal = et.text.toString().toDoubleOrNull() ?: sec.precioBaseDefault
+                    tarifas[secId] = sec.nombre to precioVal
                     updateMap["precio_$secId"] = precioVal
                     BasePriceConfig.preciosDinamicos[secId] = precioVal
                     BasePriceConfig.preciosDinamicos[sec.nombre] = precioVal
@@ -537,6 +551,17 @@ class PosManagementManager(
                 }
 
                 database.child("config_precios").updateChildren(updateMap).addOnSuccessListener {
+                    val auditoria = RoomAuditManager(context, database)
+                    for ((id, tarifa) in tarifas) {
+                        val (nombre, precio) = tarifa
+                        val anterior = preciosAnteriores[id]
+                        if (anterior == precio) continue
+                        auditoria.registrarAccionSala(
+                            tipoAccion = "PRECIO_BASE", salaId = id, salaNombre = nombre,
+                            categoria = nombre, usuarioNombre = usuario,
+                            detalles = "Precio base: ${anterior?.let { "$it Bs" } ?: "Sin valor previo"} → $precio Bs"
+                        )
+                    }
                     Toast.makeText(context, "✅ Precios base actualizados y sincronizados", Toast.LENGTH_SHORT).show()
                 }.addOnFailureListener {
                     Toast.makeText(context, "❌ Error al guardar precios: ${it.message}", Toast.LENGTH_SHORT).show()
@@ -742,40 +767,62 @@ class PosManagementManager(
                             return@addOnSuccessListener
                         }
 
-                        // Si el código cambió, eliminar el código anterior de Firebase
-                        if (codigoCambio) {
-                            database.child("productos_catalogo").child(codigoExistente!!).removeValue()
-                        }
-
-                        val map = mapOf(
+                        val map = mutableMapOf<String, Any>(
                             "codigo_barras" to code,
                             "nombre" to name,
                             "gramaje" to gramaje,
                             "precio_unitario" to price,
                             "costo_compra" to cost,
-                            "stock_actual" to stock,
                             "categoria" to cat,
                             "activo" to true,
                             "fecha_actualizacion" to now
                         )
-                        database.child("productos_catalogo").child(code).setValue(map)
-                        
-                        // Registro en Auditoría
-                        productAuditManager.registrarAuditoriaProducto(
-                            tipoOperacion = if (esNuevo) "CREACION" else if (codigoCambio) "MIGRACION_CODIGO" else "EDICION",
-                            codigoBarras = code,
-                            nombreProducto = name,
-                            categoria = cat,
-                            precioAnterior = if (esNuevo) 0.0 else precioExistente,
-                            precioNuevo = price,
-                            stockAnterior = if (esNuevo) 0 else stockExistente,
-                            stockNuevo = stock,
-                            usuarioNombre = "Admin",
-                            usuarioRol = "Administrador",
-                            detalles = if (esNuevo) "Producto creado por el Administrador" else if (codigoCambio) "Código migrado de $codigoExistente a $code" else "Precio/stock/gramaje actualizados"
-                        )
+                        val cambiarStock = esNuevo || stock != stockExistente
+                        val incremento = if (!esNuevo && cambiarStock && rawStock.startsWith("+")) {
+                            stock - stockExistente
+                        } else null
 
-                        Toast.makeText(context, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
+                        fun registrarCambios(anterior: Int, actual: Int) {
+                            productAuditManager.registrarAuditoriaProducto(
+                                tipoOperacion = when {
+                                    esNuevo -> "CREACION"
+                                    codigoCambio -> "MIGRACION_CODIGO"
+                                    anterior != actual -> "AJUSTE_STOCK"
+                                    else -> "EDICION"
+                                },
+                                codigoBarras = code,
+                                nombreProducto = name,
+                                categoria = cat,
+                                precioAnterior = if (esNuevo) 0.0 else precioExistente,
+                                precioNuevo = price,
+                                stockAnterior = anterior,
+                                stockNuevo = actual,
+                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
+                                usuarioRol = "Administrador",
+                                detalles = if (esNuevo) "Producto creado por el Administrador" else if (codigoCambio) "Código migrado de $codigoExistente a $code" else "Precio/stock/gramaje actualizados"
+                            )
+
+                            Toast.makeText(context, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
+                        }
+                        val catalogo = database.child("productos_catalogo")
+                        if (codigoCambio) {
+                            val anterior = snap.child(codigoExistente!!)
+                            val stockReal = anterior.child("stock_actual").getValue(Int::class.java)
+                                ?: anterior.child("currentStock").getValue(Int::class.java) ?: stockExistente
+                            val nuevoStock = incremento?.let { stockReal + it } ?: if (cambiarStock) stock else stockReal
+                            val datos = anterior.children.associate { it.key.orEmpty() to it.value }.toMutableMap()
+                            datos.putAll(map)
+                            datos["stock_actual"] = nuevoStock
+                            catalogo.updateChildren(mapOf(codigoExistente to null, code to datos))
+                                .addOnSuccessListener { registrarCambios(stockReal, nuevoStock) }
+                                .addOnFailureListener { Toast.makeText(context, "No se pudo cambiar el código.", Toast.LENGTH_LONG).show() }
+                        } else {
+                            catalogo.child(code).guardarProductoConStock(map, stock.takeIf { cambiarStock }, incremento) { anterior, actual ->
+                                if (anterior == null || actual == null) {
+                                    Toast.makeText(context, "No se pudo guardar el producto.", Toast.LENGTH_LONG).show()
+                                } else registrarCambios(anterior, actual)
+                            }
+                        }
                     }.addOnFailureListener {
                         Toast.makeText(context, "Error al verificar duplicados: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
@@ -797,7 +844,7 @@ class PosManagementManager(
                     precioNuevo = 0.0,
                     stockAnterior = stockExistente,
                     stockNuevo = 0,
-                    usuarioNombre = "Admin",
+                    usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
                     usuarioRol = "Administrador",
                     detalles = "Producto eliminado del catálogo"
                 )

@@ -78,8 +78,9 @@ fun main() = application {
     val roomRepository = remember { FirebaseRoomRepository(securityService = deviceSecurityService) }
     val roomManagementService = remember { RoomManagementService(roomRepository, appScope) }
     val productCatalogService = remember { ProductCatalogService(localStorage, cloudSyncService) }
-    val saleService = remember { SaleService(localStorage, cloudSyncService, productCatalogService, roomManagementService, appScope) }
+    val saleService = remember { SaleService(localStorage, cloudSyncService, productCatalogService, roomManagementService, appScope) { deviceSecurityService.auditActor() } }
     val barcodeScanner = remember { KeyboardBarcodeScanner() }
+    var operador by remember { mutableStateOf("") }
 
     val viewModel = remember {
         PosViewModel(
@@ -142,7 +143,12 @@ fun main() = application {
                             onNewProductClick = { focusManager.clearFocus(); viewModel.openProductManager(null) },
                             onExportMasterClick = { viewModel.exportMasterReport() },
                             onDismissExportNotification = { viewModel.dismissMasterExportNotification() },
-                            onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) }
+                            onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
+                            operador = operador,
+                            onOperadorChange = { nombre ->
+                                operador = nombre
+                                deviceSecurityService.operatorName = nombre
+                            }
                         )
 
                         // Selector de Pestañas Principales (Minicine, Volantes, Just Dance, Tablero Reservas)

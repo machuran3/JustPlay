@@ -70,7 +70,7 @@ class ProductCatalogService(
         }
     }
 
-    fun saveOrUpdateProduct(product: Product, oldBarcode: String? = null) {
+    fun saveOrUpdateProduct(product: Product, oldBarcode: String? = null, includeStock: Boolean = true) {
         // Validación: Precios no negativos y precio de venta estrictamente mayor al costo de compra
         require(product.unitPrice >= 0.0 && product.costPrice >= 0.0) {
             "El precio de venta (${product.unitPrice}) y el costo de compra (${product.costPrice}) deben ser mayores o iguales a cero."
@@ -80,8 +80,11 @@ class ProductCatalogService(
         }
 
         val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-        val updated = product.copy(lastUpdated = now)
-
+        val actual = _productsFlow.value.firstOrNull { it.barcode == product.barcode }
+        val updated = product.copy(
+            lastUpdated = now,
+            currentStock = if (includeStock) product.currentStock else actual?.currentStock ?: product.currentStock
+        )
         val currentList = _productsFlow.value.toMutableList()
 
         if (oldBarcode != null && oldBarcode.isNotBlank() && oldBarcode != updated.barcode) {
@@ -105,8 +108,8 @@ class ProductCatalogService(
         _productsFlow.value = currentList
         scope.launch {
             localStorage.cacheProducts(listOf(updated))
-            localStorage.queuePendingCatalogSync(updated.barcode, "UPSERT", updated)
-            val ok = cloudSyncService.pushProductToCloud(updated)
+            localStorage.queuePendingCatalogSync(updated.barcode, if (includeStock) "UPSERT_STOCK" else "UPSERT_METADATA", updated)
+            val ok = cloudSyncService.pushProductToCloud(updated, includeStock)
             if (ok) {
                 localStorage.removePendingCatalogSync(updated.barcode)
             }
@@ -121,10 +124,10 @@ class ProductCatalogService(
                 if (item.action == "DELETE") {
                     val ok = cloudSyncService.deleteProductFromCloud(item.barcode)
                     if (ok) localStorage.removePendingCatalogSync(item.barcode)
-                } else if (item.action == "UPSERT" && item.productJson.isNotBlank()) {
+                } else if (item.action.startsWith("UPSERT") && item.productJson.isNotBlank()) {
                     try {
                         val prod = gson.fromJson(item.productJson, Product::class.java)
-                        val ok = cloudSyncService.pushProductToCloud(prod)
+                        val ok = cloudSyncService.pushProductToCloud(prod, includeStock = item.action == "UPSERT_STOCK")
                         if (ok) localStorage.removePendingCatalogSync(item.barcode)
                     } catch (_: Exception) {
                         localStorage.removePendingCatalogSync(item.barcode)
@@ -143,9 +146,26 @@ class ProductCatalogService(
 
     override suspend fun updateStock(barcode: String, quantitySold: Int) {
         val current = getProductByBarcode(barcode) ?: return
-        val newStock = maxOf(0, current.currentStock - quantitySold)
-        val updated = current.copy(currentStock = newStock)
-        saveOrUpdateProduct(updated)
+        guardarStockLocal(barcode, maxOf(0, current.currentStock - quantitySold))
+    }
+
+    suspend fun syncStockMovement(barcode: String, quantitySold: Int, movementId: String): Boolean {
+        val stock = cloudSyncService.adjustInventory(barcode, quantitySold, movementId) ?: return false
+        guardarStockLocal(barcode, stock)
+        return true
+    }
+
+    suspend fun syncStockMovements(amounts: Map<String, Int>, movementId: String): Boolean {
+        val stocks = cloudSyncService.adjustStock(amounts, movementId) ?: return false
+        for ((barcode, stock) in stocks) guardarStockLocal(barcode, stock)
+        return true
+    }
+
+    private suspend fun guardarStockLocal(barcode: String, stock: Int) {
+        val current = getProductByBarcode(barcode) ?: return
+        val updated = current.copy(currentStock = stock)
+        _productsFlow.value = _productsFlow.value.map { if (it.barcode == barcode) updated else it }
+        localStorage.cacheProducts(listOf(updated))
     }
 
     override suspend fun deleteProduct(barcode: String) {

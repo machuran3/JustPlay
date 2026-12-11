@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.Transaction
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ServerValue
@@ -151,27 +153,6 @@ object PresenciaManager {
                                 .putString(KEY_TIPO_TIEMPO, tipoTiempo)
                                 .putString(KEY_FECHA_FIN, fechaFin)
                                 .apply()
-                        } else {
-                            // Si el nodo aún no existe en Firebase, lo inicializamos
-                            val fechaActual = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-                            val initData = mapOf(
-                                "id" to miUsuarioId,
-                                "nombre" to miNombre,
-                                "rol" to miRol,
-                                "app" to miApp,
-                                "dispositivo" to deviceModel,
-                                "enLinea" to true,
-                                "ultimaConexion" to ServerValue.TIMESTAMP,
-                                "ultimaConexionTexto" to fechaActual,
-                                "seccionActual" to "Tablero",
-                                "pin" to miPin,
-                                "bloqueado" to false,
-                                "motivoBloqueo" to "Acceso restringido por el Administrador",
-                                "tiempoLimiteMillis" to miTiempoLimiteMillis,
-                                "tipoTiempoAcceso" to miTipoTiempoAcceso,
-                                "fechaFinAccesoTexto" to miFechaFinAccesoTexto
-                            )
-                            userStatusRef.updateChildren(initData)
                         }
 
                         val usuarioModel = obtenerUsuarioActualModel()
@@ -204,21 +185,16 @@ object PresenciaManager {
 
                             val connectData = mapOf(
                                 "id" to miUsuarioId,
-                                "nombre" to miNombre,
-                                "rol" to miRol,
                                 "app" to miApp,
                                 "dispositivo" to deviceModel,
                                 "enLinea" to true,
                                 "ultimaConexion" to ServerValue.TIMESTAMP,
                                 "ultimaConexionTexto" to fechaActual,
-                                "seccionActual" to "Tablero",
-                                "pin" to miPin,
-                                "tiempoLimiteMillis" to miTiempoLimiteMillis,
-                                "tipoTiempoAcceso" to miTipoTiempoAcceso,
-                                "fechaFinAccesoTexto" to miFechaFinAccesoTexto
+                                "seccionActual" to "Tablero"
                             )
                             try {
                                 userStatusRef.updateChildren(connectData)
+                                userStatusRef.child("nombre").inicializarNombre(miNombre)
                             } catch (e: Exception) {
                                 e.printStackTrace()
                             }
@@ -239,4 +215,18 @@ object PresenciaManager {
         databaseRef?.child("seccionActual")?.setValue(seccion)
         databaseRef?.child("ultimaConexion")?.setValue(ServerValue.TIMESTAMP)
     }
+}
+
+private fun DatabaseReference.inicializarNombre(nombre: String) {
+    runTransaction(object : Transaction.Handler {
+        override fun doTransaction(datos: MutableData): Transaction.Result {
+            if (!datos.getValue(String::class.java).isNullOrBlank()) return Transaction.success(datos)
+            datos.value = nombre
+            return Transaction.success(datos)
+        }
+
+        override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+            if (error != null) android.util.Log.w("Presencia", "No se pudo iniciar el nombre", error.toException())
+        }
+    }, false)
 }

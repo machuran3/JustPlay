@@ -55,6 +55,9 @@ class DeviceSecurityService(
 
     private val identityFile = File(configDir, "device_identity.json")
     val identity: DeviceIdentity
+    @Volatile var operatorName: String = ""
+
+    fun auditActor(): String = operatorName.ifBlank { identity.pcName }
 
     private val _isDeviceRevokedFlow = MutableStateFlow(false)
     val isDeviceRevokedFlow: StateFlow<Boolean> = _isDeviceRevokedFlow.asStateFlow()
@@ -193,7 +196,6 @@ class DeviceSecurityService(
         val payload = mapOf(
             "deviceId" to identity.deviceId,
             "hardwareUuid" to identity.hardwareUuid,
-            "nombre" to identity.pcName,
             "hostname" to identity.hostname,
             "osName" to identity.osName,
             "appVersion" to appVersion,
@@ -274,6 +276,11 @@ class DeviceSecurityService(
                         val mapType = object : TypeToken<Map<String, Any?>>() {}.type
                         val data: Map<String, Any?> = gson.fromJson(body, mapType) ?: emptyMap()
 
+                        val remoteName = (data["nombre"] as? String)?.takeIf { it.isNotBlank() }
+                        if (remoteName != null && remoteName != identity.pcName) {
+                            identity.pcName = remoteName
+                            saveIdentity(identity)
+                        }
                         val auth = data["autorizado"] as? Boolean ?: true
                         val ventasHabilitadas = data["ventasHabilitadas"] as? Boolean ?: auth
                         val estado = data["estadoConexion"] as? String ?: "ONLINE"

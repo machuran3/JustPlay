@@ -824,7 +824,7 @@ class PosViewModel(
         }
 
         val newOrder = com.justplay.pos.core.models.RoomOrder(
-            idFirebase = "ORD_${System.currentTimeMillis()}",
+            idFirebase = "ORD_${java.util.UUID.randomUUID()}",
             cantidad = quantity,
             nombre = product.displayName,
             precioUnidad = product.unitPrice,
@@ -834,15 +834,29 @@ class PosViewModel(
 
         if (currentRoom.estado == com.justplay.pos.core.models.RoomState.OCUPADA) {
             scope.launch {
+                val descontado = runCatching {
+                    productCatalogService.syncStockMovement(product.barcode, quantity, newOrder.idFirebase)
+                }.getOrDefault(false)
+                if (!descontado) {
+                    _uiState.update { it.copy(roomActionMessage = "Stock insuficiente o no se pudo confirmar el consumo.") }
+                    return@launch
+                }
                 val ok = roomManagementService.addOrderToRoom(currentRoom.id, newOrder)
                 if (ok) {
-                    productCatalogService.updateStock(product.barcode, quantity)
                     _uiState.update {
                         val updatedList = currentRoom.pedidos + newOrder
                         it.copy(
                             selectedRoomForDetail = currentRoom.copy(pedidos = updatedList),
                             roomActionMessage = "🍿 Consumo agregado: ${product.displayName}"
                         )
+                    }
+                } else {
+                    val devuelto = runCatching {
+                        productCatalogService.syncStockMovement(product.barcode, -quantity, "DEV_${newOrder.idFirebase}")
+                    }.getOrDefault(false)
+                    _uiState.update {
+                        it.copy(roomActionMessage = if (devuelto) "No se pudo guardar el consumo."
+                            else "No se pudo guardar el consumo ni confirmar la devolución al stock.")
                     }
                 }
             }
@@ -864,19 +878,11 @@ class PosViewModel(
             scope.launch {
                 val ok = roomManagementService.removeOrderFromRoom(currentRoom.id, index)
                 if (ok) {
-                    // Restaurar stock del producto eliminado en el inventario local y nube
-                    if (orderToRemove != null) {
-                        val barcodeToRestore = if (orderToRemove.barcode.isNotBlank()) {
-                            orderToRemove.barcode
-                        } else {
-                            _uiState.value.productsCatalog.find {
-                                it.displayName.equals(orderToRemove.nombre, ignoreCase = true) ||
-                                        it.name.equals(orderToRemove.nombre, ignoreCase = true)
-                            }?.barcode
-                        }
-                        if (barcodeToRestore != null) {
-                            productCatalogService.updateStock(barcodeToRestore, -orderToRemove.cantidad)
-                        }
+                    val barcode = orderToRemove?.barcode.orEmpty()
+                    val repuesto = if (orderToRemove == null || barcode.isBlank()) false else {
+                        productCatalogService.syncStockMovement(
+                            barcode, -orderToRemove.cantidad, "DEV_${orderToRemove.idFirebase}"
+                        )
                     }
 
                     val updatedList = currentRoom.pedidos.toMutableList()
@@ -884,7 +890,11 @@ class PosViewModel(
                     _uiState.update {
                         it.copy(
                             selectedRoomForDetail = currentRoom.copy(pedidos = updatedList),
-                            roomActionMessage = "🗑️ Consumo retirado y stock restablecido: ${orderToRemove?.nombre ?: ""}"
+                            roomActionMessage = when {
+                                repuesto -> "Consumo retirado. Stock devuelto."
+                                barcode.isNotBlank() -> "Consumo retirado. No se pudo confirmar la devolución al stock."
+                                else -> "Consumo retirado."
+                            }
                         )
                     }
                 }
@@ -928,6 +938,14 @@ class PosViewModel(
         val finalReceipt = receiptImageUrl ?: _uiState.value.roomQrComprobanteUrl
         scope.launch {
             try {
+                val ajustes = pedidos.filter { it.barcode.isNotBlank() }
+                    .groupBy { it.barcode }.mapValues { (_, items) -> items.sumOf { it.cantidad } }
+                val movimiento = "SALA_${java.util.UUID.randomUUID()}"
+                if (!productCatalogService.syncStockMovements(ajustes, movimiento)) {
+                    _uiState.update { it.copy(roomActionMessage = "Stock insuficiente o no se pudieron confirmar los pedidos.") }
+                    return@launch
+                }
+
                 val ok = roomManagementService.startRoom(
                     roomId = room.id,
                     clientName = client,
@@ -945,7 +963,11 @@ class PosViewModel(
                     }
                     _uiState.update { it.copy(roomActionMessage = "▶ Sala ${room.nombre} iniciada con éxito") }
                 } else {
-                    _uiState.update { it.copy(roomActionMessage = "⚠️ No se pudo iniciar la sala ${room.nombre}") }
+                    val devuelto = productCatalogService.syncStockMovements(ajustes.mapValues { -it.value }, "DEV_$movimiento")
+                    _uiState.update {
+                        it.copy(roomActionMessage = if (devuelto) "No se pudo iniciar la sala ${room.nombre}."
+                            else "No se pudo iniciar la sala ni confirmar la devolución al stock.")
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -1095,11 +1117,17 @@ class PosViewModel(
 
     fun saveProduct(product: Product, oldBarcode: String? = null) {
         val perms = _uiState.value.workerPermissions
-        val isNew = _uiState.value.selectedProductForEdit == null
+        val original = _uiState.value.selectedProductForEdit
+        val isNew = original == null
         if (isNew && !perms.crearProducto) return
         if (!isNew && !perms.editarProducto && !perms.ajustarStock) return
         scope.launch {
-            productCatalogService.saveOrUpdateProduct(product, oldBarcode)
+            productCatalogService.saveOrUpdateProduct(
+                product,
+                oldBarcode,
+                includeStock = original == null || original.barcode != product.barcode ||
+                    (perms.ajustarStock && original.currentStock != product.currentStock)
+            )
             closeProductManager()
         }
     }

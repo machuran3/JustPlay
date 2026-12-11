@@ -115,38 +115,34 @@ class FirebaseSyncService(
                 "montoEfectivo" to actualCash,
                 "montoQR" to actualQR,
                 "creadoPor" to sale.operatorName,
+                "dispositivo" to securityService?.identity?.deviceId,
                 "comprobanteUri" to sale.receiptImageUrl,
                 "eliminado" to false,
                 "cantidadVolantes" to 0
             )
-            val jsonBody = gson.toJson(payload).toRequestBody(jsonMediaType)
-
-            // 2. Enviar a /registros/{saleId}.json
-            val requestRegistros = Request.Builder()
-                .url("$baseUrl/registros/${sale.id}.json")
-                .put(jsonBody)
-                .build()
-
-            val resp1 = client.newCall(requestRegistros).execute()
-            val ok1 = resp1.isSuccessful
-            resp1.close()
-
-            // 3. Enviar a /auditoria_registros/{saleId}.json (Registro inmutable del Admin)
-            val requestAuditoria = Request.Builder()
-                .url("$baseUrl/auditoria_registros/${sale.id}.json")
-                .put(jsonBody)
-                .build()
-
-            val resp2 = client.newCall(requestAuditoria).execute()
-            val ok2 = resp2.isSuccessful
-            resp2.close()
-
-            // 4. Decrementar stock de los productos vendidos en Firebase
-            for (item in sale.items) {
-                decrementStockInCloud(item.product.barcode, item.quantity)
+            // A legacy sale may already have reached Firebase before its local sync flag was saved.
+            val legacyRecorded = if (sale.id.startsWith("VENTA_PC_V2_")) false else {
+                val previous = Request.Builder().url("$baseUrl/registros/${sale.id}.json").get().build()
+                client.newCall(previous).execute().use { response ->
+                    check(response.isSuccessful) { "No se pudo verificar la venta ${sale.id}" }
+                    response.body?.string()?.trim().let { !it.isNullOrEmpty() && it != "null" }
+                }
+            }
+            if (!legacyRecorded) {
+                val amounts = sale.items.groupBy { it.product.barcode }
+                    .mapValues { (_, items) -> items.sumOf { it.quantity } }
+                check(adjustStock(amounts, sale.id) != null) {
+                    "No se pudo confirmar el inventario para ${sale.id}"
+                }
             }
 
-            val success = ok1 && ok2
+            val records = mapOf(
+                "registros/${sale.id}" to payload,
+                "auditoria_registros/${sale.id}" to payload
+            )
+            val request = Request.Builder().url("$baseUrl/.json")
+                .patch(gson.toJson(records).toRequestBody(jsonMediaType)).build()
+            val success = client.newCall(request).execute().use { it.isSuccessful }
             _syncStatusFlow.value = if (success) SyncStatus.ONLINE_SYNCED else SyncStatus.OFFLINE_SAVED
             success
         } catch (e: Exception) {
@@ -287,28 +283,36 @@ class FirebaseSyncService(
         }
     }
 
-    override suspend fun pushProductToCloud(product: Product): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun pushProductToCloud(product: Product, includeStock: Boolean): Boolean = withContext(Dispatchers.IO) {
         try {
             securityService?.validateAuthGuard("/productos_catalogo")
 
-            val payload = mapOf(
+            val url = "$baseUrl/productos_catalogo/${product.barcode}.json"
+            val before = client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+                if (!response.isSuccessful) return@withContext false
+                gson.fromJson(response.body?.string(), com.google.gson.JsonObject::class.java)
+            }
+            val stockBefore = (before?.get("stock_actual") ?: before?.get("currentStock"))?.asInt ?: 0
+            val priceBefore = (before?.get("precio_unitario") ?: before?.get("unitPrice"))?.asDouble ?: 0.0
+            val stockAfter = if (includeStock) product.currentStock else stockBefore
+            val payload = mutableMapOf<String, Any>(
                 "codigo_barras" to product.barcode,
                 "nombre" to product.name,
                 "gramaje" to product.gramaje,
                 "categoria" to product.category,
                 "precio_unitario" to product.unitPrice,
                 "costo_compra" to product.costPrice,
-                "stock_actual" to product.currentStock,
                 "stock_minimo_alerta" to product.minStockAlert,
                 "activo" to product.active,
                 "unidad_medida" to product.unitOfMeasure,
                 "fecha_actualizacion" to product.lastUpdated
             )
+            if (includeStock) payload["stock_actual"] = product.currentStock
             val jsonBody = gson.toJson(payload).toRequestBody(jsonMediaType)
 
             val request = Request.Builder()
-                .url("$baseUrl/productos_catalogo/${product.barcode}.json")
-                .put(jsonBody)
+                .url(url)
+                .patch(jsonBody)
                 .build()
 
             val success = client.newCall(request).execute().use { response ->
@@ -318,18 +322,24 @@ class FirebaseSyncService(
             if (success) {
                 try {
                     val auditData = mapOf(
-                        "tipo_operacion" to "EDICION",
+                        "tipo_operacion" to when {
+                            before == null -> "CREACION"
+                            stockBefore != stockAfter -> "AJUSTE_STOCK"
+                            else -> "EDICION"
+                        },
                         "codigo_barras" to product.barcode,
                         "nombre_producto" to product.name,
                         "categoria" to product.category,
+                        "precio_anterior" to priceBefore,
                         "precio_nuevo" to product.unitPrice,
-                        "stock_nuevo" to product.currentStock,
-                        "usuario_nombre" to "Cajero Desktop",
+                        "stock_anterior" to stockBefore,
+                        "stock_nuevo" to stockAfter,
+                        "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
                         "usuario_rol" to "POS Desktop",
                         "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
                         "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
                         "timestamp" to System.currentTimeMillis(),
-                        "detalles" to "Guardado desde POS Desktop (${product.unitPrice} Bs | Stock: ${product.currentStock})"
+                        "detalles" to "Guardado desde POS Desktop (${product.unitPrice} Bs | Stock: $stockAfter)"
                     )
                     val auditReq = Request.Builder()
                         .url("$baseUrl/auditoria_productos.json")
@@ -364,7 +374,7 @@ class FirebaseSyncService(
                         "tipo_operacion" to "ELIMINACION",
                         "codigo_barras" to barcode,
                         "nombre_producto" to "Producto $barcode",
-                        "usuario_nombre" to "Cajero Desktop",
+                        "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
                         "usuario_rol" to "POS Desktop",
                         "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
                         "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
@@ -414,33 +424,56 @@ class FirebaseSyncService(
         }
     }
 
-    private suspend fun decrementStockInCloud(barcode: String, quantitySold: Int) {
-        try {
-            // Obtener stock actual
-            val getRequest = Request.Builder()
-                .url("$baseUrl/productos_catalogo/$barcode/stock_actual.json")
-                .get()
-                .build()
+    override suspend fun adjustInventory(barcode: String, quantitySold: Int, movementId: String): Int? =
+        adjustStock(mapOf(barcode to quantitySold), movementId)?.get(barcode)
 
-            var currentStock = 0
-            client.newCall(getRequest).execute().use { response ->
-                if (response.isSuccessful) {
-                    val body = response.body?.string()
-                    currentStock = body?.toIntOrNull() ?: 0
+    override suspend fun adjustStock(amounts: Map<String, Int>, movementId: String): Map<String, Int>? =
+        withContext(Dispatchers.IO) {
+            if (amounts.isEmpty()) return@withContext emptyMap()
+            securityService?.validateAuthGuard("/productos_catalogo")
+            val single = amounts.keys.singleOrNull()
+            val url = if (single == null) "$baseUrl/productos_catalogo.json"
+                else "$baseUrl/productos_catalogo/$single.json"
+
+            repeat(6) {
+                val request = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+                val (etag, node) = client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext null
+                    val token = response.header("ETag") ?: return@withContext null
+                    val data = gson.fromJson(response.body?.string(), com.google.gson.JsonObject::class.java)
+                        ?: return@withContext null
+                    token to data
                 }
+                val stockByBarcode = mutableMapOf<String, Int>()
+                var changed = false
+                for ((barcode, quantity) in amounts) {
+                    val product = if (single != null) node else node.getAsJsonObject(barcode) ?: return@withContext null
+                    val stock = (product.get("stock_actual") ?: product.get("currentStock"))?.asInt
+                        ?: return@withContext null
+                    val movements = product.getAsJsonObject("movimientos_pos") ?: com.google.gson.JsonObject().also {
+                        product.add("movimientos_pos", it)
+                    }
+                    if (movements.has(movementId)) {
+                        stockByBarcode[barcode] = stock
+                        continue
+                    }
+                    val updated = stock.toLong() - quantity
+                    if (updated !in 0L..Int.MAX_VALUE.toLong()) return@withContext null
+                    stockByBarcode[barcode] = updated.toInt()
+                    product.addProperty("stock_actual", updated)
+                    movements.addProperty(movementId, quantity)
+                    changed = true
+                }
+                if (!changed) return@withContext stockByBarcode
+
+                val put = Request.Builder().url(url).header("if-match", etag)
+                    .put(gson.toJson(node).toRequestBody(jsonMediaType)).build()
+                val result = client.newCall(put).execute().use { it.code }
+                if (result in 200..299) return@withContext stockByBarcode
+                if (result != 412) return@withContext null
             }
-
-            val newStock = maxOf(0, currentStock - quantitySold)
-            val updateRequest = Request.Builder()
-                .url("$baseUrl/productos_catalogo/$barcode/stock_actual.json")
-                .put(newStock.toString().toRequestBody(jsonMediaType))
-                .build()
-
-            client.newCall(updateRequest).execute().close()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            null
         }
-    }
 
     override suspend fun syncPendingOfflineSales(localStorage: ILocalStorage): Int = withContext(Dispatchers.IO) {
         var syncedCount = 0

@@ -298,6 +298,16 @@
                                 android:textStyle="bold"/>
 
                             <Button
+                                android:id="@+id/btnFiltroFechaHasta"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Hasta hoy"
+                                android:textColor="#DEFF9A"
+                                android:backgroundTint="#24283B"
+                                android:textSize="12sp" />
+
+                            <Button
                                 android:id="@+id/btnLimpiarFecha"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
@@ -512,49 +522,7 @@
                             android:paddingVertical="3dp" />
                     </LinearLayout>
 
-                    <!-- SELECTOR DE 2 SECCIONES CLARAS: ACTIVIDADES VS PRODUCTO -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginBottom="8dp">
 
-                        <Button
-                            android:id="@+id/btnAuditSeccionProducto"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:text="📦 Productos / Stock"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:backgroundTint="#DEFF9A"
-                            android:textColor="#000000"
-                            android:layout_marginEnd="4dp" />
-
-                        <Button
-                            android:id="@+id/btnAuditSeccionActividades"
-                            android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1"
-                            android:text="📋 Actividades"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
-                            android:backgroundTint="#24283B"
-                            android:textColor="#FFFFFF"
-                            android:layout_marginStart="4dp" />
-                    </LinearLayout>
-
-                    <Button
-                        android:id="@+id/btnAuditControlStock"
-                        android:layout_width="match_parent"
-                        android:layout_height="36dp"
-                        android:layout_marginBottom="8dp"
-                        android:backgroundTint="#1E293B"
-                        android:text="📊 Ver / Controlar Stock Actual de Productos"
-                        android:textColor="#00E5FF"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        android:visibility="gone" />
 
                     <!-- TARJETA RESUMEN -->
                     <androidx.cardview.widget.CardView

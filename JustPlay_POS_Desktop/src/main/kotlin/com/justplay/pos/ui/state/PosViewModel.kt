@@ -246,6 +246,7 @@ class PosViewModel(
     }
 
     fun onBarcodeScanned(barcode: String) {
+        if (securityService?.operador?.value?.vetado == true) return
         scope.launch {
             val product = productCatalogService.getProductByBarcode(barcode)
             val currentState = _uiState.value

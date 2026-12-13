@@ -356,7 +356,7 @@ class MainActivity : AppCompatActivity() {
             // 4.1.1 Auditoría Dedicada y Trazabilidad
             val rvAuditoria = findViewById<RecyclerView>(R.id.rvAuditoriaEventos)
             rvAuditoria.layoutManager = LinearLayoutManager(this)
-            auditoriaAdapter = AuditoriaAdapter(listaAuditoriaFiltrada) { ev ->
+            auditoriaAdapter = AuditoriaAdapter { ev ->
                 if (!ev.comprobanteUri.isNullOrEmpty()) {
                     ImageUtils.mostrarDialogoVerComprobante(
                         this,
@@ -599,17 +599,17 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoVentas)?.setOnClickListener {
-                auditFiltroTipo = "VENTAS"
+                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "PRECIOS" else "VENTAS"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoSalas)?.setOnClickListener {
-                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "SALAS" else "PRECIOS"
+                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "SALAS" else "SALIDAS"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoModif)?.setOnClickListener {
-                auditFiltroTipo = "MODIF"
+                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "HORARIOS" else "MODIF"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
@@ -1334,24 +1334,21 @@ class MainActivity : AppCompatActivity() {
                                     else -> TipoAuditoriaEvento.SALA_INICIO
                                 }
                                 val badgeTitulo = when (tipoAccion) {
-                                    "ASIGNAR_TIEMPO" -> "TIEMPO ASIGNADO"
-                                    "AGREGAR_TIEMPO" -> "TIEMPO AMPLIADO"
-                                    "CAMBIO_TIEMPO" -> "TIEMPO MODIFICADO"
-                                    "PRECIO_BASE" -> "PRECIO BASE MODIFICADO"
-                                    "INICIO_TIEMPO" -> "SALA PUESTA"
-                                    else -> when (tipoEv) {
-                                    TipoAuditoriaEvento.MODIFICACION -> "✏️ MODIF. SALA"
-                                    TipoAuditoriaEvento.ELIMINACION -> "🗑️ SALA ELIMINADA"
-                                    TipoAuditoriaEvento.FINALIZACION -> "🏁 SALA FINALIZADA"
-                                    TipoAuditoriaEvento.SALA_INICIO -> "🎬 SALA PUESTA"
-                                        else -> "ACCIÓN DE SALA"
-                                    }
+                                    "ASIGNAR_TIEMPO" -> "Horario asignado"
+                                    "AGREGAR_TIEMPO" -> "Horario ampliado"
+                                    "CAMBIO_TIEMPO" -> "Horario modificado"
+                                    "PRECIO_BASE" -> "Tarifa base modificada"
+                                    "INICIO_TIEMPO" -> "Sala asignada"
+                                    "FINALIZACION_SALA", "LIBERAR_SALA" -> "Sala liberada"
+                                    "CANCELACION", "ELIMINACION_SALA" -> "Sala cancelada"
+                                    "EDICION_PARAMETROS", "MODIFICAR_SALA", "EDICION" -> "Datos de sala editados"
+                                    else -> "Actividad de sala"
                                 }
 
                                 val catLower = categoria.trim().lowercase()
                                 val salaLower = salaNombre.trim().lowercase()
                                 val catAsignada = when {
-                                    catLower.contains("cine") || (catLower.isBlank() && (salaLower.contains("cine") || salaLower.startsWith("sala"))) -> "cine"
+                                    catLower in listOf("cine", "cines", "minicine", "salas") || (catLower.isBlank() && (salaLower.contains("cine") || salaLower.startsWith("sala"))) -> "cine"
                                     catLower in listOf("autitos", "volantes", "car", "simuladores") ||
                                     (catLower.isBlank() && listOf("car", "auto", "volante").any { salaLower.contains(it) }) -> "autitos"
                                     catLower in listOf("just dance", "just_dance", "dance") || (catLower.isBlank() && salaLower.contains("dance")) -> "dance"
@@ -1370,7 +1367,8 @@ class MainActivity : AppCompatActivity() {
                                         dispositivo = dispositivo,
                                         fechaHora = fechaHora,
                                         timestamp = timestamp,
-                                        elemento = if (categoria.isNotBlank()) "$categoria - $salaNombre" else salaNombre,
+                                        accion = tipoAccion,
+                                        elemento = if (categoria.isNotBlank() && !categoria.equals(salaNombre, true)) "$salaNombre · $categoria" else salaNombre,
                                         cliente = "",
                                         celular = "",
                                         monto = 0.0,
@@ -1413,9 +1411,9 @@ class MainActivity : AppCompatActivity() {
                                 val categoria = snap.child("categoria").getValue(String::class.java) ?: "General"
                                 val precioAnt = snap.child("precio_anterior").getValue(Double::class.java) ?: 0.0
                                 val precioNuevo = snap.child("precio_nuevo").getValue(Double::class.java) ?: 0.0
-                                val stockAnt = snap.child("stock_anterior").getValue(Int::class.java) ?: 0
-                                val stockNuevo = snap.child("stock_nuevo").getValue(Int::class.java) ?: 0
-                                val usuarioNombre = snap.child("usuario_nombre").getValue(String::class.java) ?: "Admin"
+                                val stockAnt = snap.child("stock_anterior").getValue(Long::class.java)
+                                val stockNuevo = snap.child("stock_nuevo").getValue(Long::class.java)
+                                val usuarioNombre = snap.child("usuario_nombre").getValue(String::class.java) ?: "Sin autor registrado"
                                 val usuarioRol = snap.child("usuario_rol").getValue(String::class.java) ?: "Administrador"
                                 val disp = snap.child("dispositivo_modelo").getValue(String::class.java) ?: ""
                                 val fechaHora = snap.child("fecha_hora").getValue(String::class.java) ?: ""
@@ -1427,30 +1425,19 @@ class MainActivity : AppCompatActivity() {
 
                                 val esCambioPrecio = (tipoOperacion.uppercase() in listOf("EDICION", "MODIFICACION", "MIGRACION_CODIGO") && precioAnt != precioNuevo && precioNuevo > 0.0)
 
-                                val (tipoEv, badge) = when {
-                                    esCambioPrecio -> Pair(TipoAuditoriaEvento.MODIFICACION, "💲 PRECIO ASIGNADO")
-                                    tipoOperacion.uppercase() == "CREACION" -> Pair(TipoAuditoriaEvento.PRODUCTO, "✨ PRODUCTO CREADO")
-                                    tipoOperacion.uppercase() == "ELIMINACION" -> Pair(TipoAuditoriaEvento.ELIMINACION, "🗑️ PRODUCTO ELIMINADO")
-                                    tipoOperacion.uppercase() in listOf("VENTA_DESCUENTO", "DESCUENTO_STOCK") -> Pair(TipoAuditoriaEvento.VENTA, "🛒 SALIDA STOCK")
-                                    tipoOperacion.uppercase() == "AJUSTE_STOCK" -> Pair(TipoAuditoriaEvento.PRODUCTO, "📦 AJUSTE STOCK")
-                                    else -> Pair(TipoAuditoriaEvento.PRODUCTO, "🏷️ CATÁLOGO")
+                                val (tipoEv, badge) = when (tipoOperacion.uppercase()) {
+                                    "CREACION" -> TipoAuditoriaEvento.PRODUCTO to "Producto creado"
+                                    "ELIMINACION" -> TipoAuditoriaEvento.ELIMINACION to "Producto eliminado"
+                                    "VENTA_DESCUENTO", "DESCUENTO_STOCK" -> TipoAuditoriaEvento.VENTA to "Salida por venta"
+                                    "DEVOLUCION_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Devolución al inventario"
+                                    "AJUSTE_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Ajuste de inventario"
+                                    else -> if (esCambioPrecio) TipoAuditoriaEvento.MODIFICACION to "Precio modificado"
+                                        else TipoAuditoriaEvento.PRODUCTO to "Catálogo actualizado"
                                 }
-
-                                val detalleTexto = when {
-                                    esCambioPrecio -> {
-                                        "💰 PRECIO ASIGNADO: $precioAnt Bs ➔ $precioNuevo Bs | 📦 Stock: $stockAnt ➔ $stockNuevo${if (detalles.isNotBlank()) " | $detalles" else ""}"
-                                    }
-                                    tipoOperacion.uppercase() == "CREACION" -> {
-                                        "💰 PRECIO INICIAL: $precioNuevo Bs | 📦 Stock inicial: $stockNuevo | Cód: $codigoBarras${if (detalles.isNotBlank()) " | $detalles" else ""}"
-                                    }
-                                    tipoOperacion.uppercase() == "ELIMINACION" -> {
-                                        "🗑️ Eliminado del catálogo. Tenía precio: $precioAnt Bs | Stock: $stockAnt | Cód: $codigoBarras"
-                                    }
-                                    tipoOperacion.uppercase() == "AJUSTE_STOCK" -> {
-                                        "📦 Ajuste de stock: $stockAnt ➔ $stockNuevo unid. | Precio actual: $precioNuevo Bs${if (detalles.isNotBlank()) " | $detalles" else ""}"
-                                    }
-                                    else -> detalles.ifEmpty { "Cód: $codigoBarras | Categoría: $categoria | Precio: $precioNuevo Bs" }
-                                }
+                                val precioTexto = if (esCambioPrecio) "Precio $precioAnt → $precioNuevo Bs" else ""
+                                val detalleTexto = listOf(detalles, precioTexto, categoria, codigoBarras).filter {
+                                    it.isNotBlank() && it != "General"
+                                }.joinToString(" · ")
 
                                 tempProdAudit.add(
                                     AuditoriaEvento(
@@ -1463,10 +1450,11 @@ class MainActivity : AppCompatActivity() {
                                         dispositivo = disp,
                                         fechaHora = fechaHora,
                                         timestamp = timestamp,
-                                        elemento = "📦 $nombre (Cód: $codigoBarras)",
-                                        cliente = if (categoria.isNotBlank() && categoria != "General") "Cat: $categoria" else "",
-                                        monto = precioNuevo,
-                                        metodoPago = if (esCambioPrecio) "De $precioAnt a $precioNuevo Bs" else "Precio: $precioNuevo Bs",
+                                        elemento = nombre,
+                                        stockAnterior = stockAnt,
+                                        stockActual = stockNuevo,
+                                        accion = tipoOperacion,
+                                        referencia = snap.child("referencia").getValue(String::class.java).orEmpty(),
                                         detalles = detalleTexto
                                     )
                                 )
@@ -2142,15 +2130,15 @@ class MainActivity : AppCompatActivity() {
                 dialog.setCancelable(true)
                 Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
             }
-            database.descontarPedidos(pedidos) { aplicado ->
-                if (!aplicado) {
+            database.descontarPedidos(pedidos) { salidas ->
+                if (salidas == null) {
                     permitirReintento("Stock insuficiente o no se pudo verificar el inventario.")
                     return@descontarPedidos
                 }
                 database.updateChildren(mapOf(
                     "registros/$clave" to venta,
                     "auditoria_registros/$clave" to venta
-                )).addOnSuccessListener {
+                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador")).addOnSuccessListener {
                     Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 }.addOnFailureListener {
@@ -3629,10 +3617,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.hsvAuditCheckboxesProducto)?.visibility =
             if (esActividades) View.GONE else View.VISIBLE
 
-        findViewById<Button>(R.id.btnAuditTipoSalas)?.text =
-            if (esActividades) "🎬 Salas / Volantes" else "💲 Precios Asignados"
-        findViewById<Button>(R.id.btnAuditTipoModif)?.text =
-            if (esActividades) "✏️ Ediciones" else "📦 Stock / Edición"
+        findViewById<Button>(R.id.btnAuditTipoVentas)?.text = if (esActividades) "Tarifas" else "Ventas"
+        findViewById<Button>(R.id.btnAuditTipoSalas)?.text = if (esActividades) "Asignaciones y cierres" else "Salidas"
+        findViewById<Button>(R.id.btnAuditTipoModif)?.text = if (esActividades) "Horarios" else "Ajustes"
+        findViewById<Button>(R.id.btnAuditTipoBorrados)?.text = "Anulaciones"
 
         if (esActividades) {
             actualizarFiltrosSeccionAuditoria()
@@ -3784,6 +3772,7 @@ class MainActivity : AppCompatActivity() {
                             id = reg.idFirebase,
                             tipo = tipoEv,
                             categoria = "PRODUCTOS",
+                            accion = "REGISTRO_VENTA",
                             tituloBadge = badge,
                             usuarioNombre = userResponsable,
                             usuarioRol = if (reg.eliminado) "Anulación" else "Venta",
@@ -3815,24 +3804,22 @@ class MainActivity : AppCompatActivity() {
                 if (modoActual == "PRODUCTO") {
                     // Filtros de checkboxes de Auditoría de Producto
                     val pasaCat = when {
-                        ev.tituloBadge.contains("ELIMIN") || ev.tituloBadge.contains("CREAD") -> cbAltasBajas
-                        ev.tituloBadge.contains("PRECIO") -> cbPrecios
+                        ev.tipo == TipoAuditoriaEvento.ELIMINACION || ev.accion == "CREACION" -> cbAltasBajas
+                        ev.categoria == "precios" -> cbPrecios
+                        ev.stockAnterior != null && ev.stockActual != null -> cbStock
                         ev.tipo == TipoAuditoriaEvento.VENTA -> cbVentas
-                        ev.tipo == TipoAuditoriaEvento.ELIMINACION -> cbAltasBajas
-                        ev.tituloBadge.contains("STOCK") || ev.tipo == TipoAuditoriaEvento.PRODUCTO -> cbStock
-                        else -> true
+                        else -> cbStock
                     }
                     if (!pasaCat) continue
                 } else {
                     // Filtro por Sección en Auditoría de Actividades
                     if (seccionFiltro != "TODAS") {
                         val evCat = ev.categoria.trim().uppercase()
-                        val evElem = ev.elemento.trim().uppercase()
                         val coincideSec = when (seccionFiltro) {
                             "MINICINE" -> evCat == "CINE" || evCat == "MINICINE"
-                            "VOLANTES" -> evCat == "AUTITOS" || evCat == "VOLANTES" || evElem.contains("VOLANTE") || evElem.contains("CAR") || evElem.contains("AUTO")
-                            "JUST_DANCE" -> evCat == "DANCE" || evCat == "JUST_DANCE" || evElem.contains("DANCE")
-                            else -> evCat == seccionFiltro || evElem.contains(seccionFiltro)
+                            "VOLANTES" -> evCat == "AUTITOS" || evCat == "VOLANTES"
+                            "JUST_DANCE" -> evCat == "DANCE" || evCat == "JUST_DANCE"
+                            else -> evCat == seccionFiltro
                         }
                         if (!coincideSec) continue
                     }
@@ -3840,10 +3827,12 @@ class MainActivity : AppCompatActivity() {
 
                 // Filtro Tipo Botones
                 val coincideTipo = when (tipoFiltro) {
-                    "PRECIOS" -> ev.tituloBadge.contains("PRECIO")
-                    "SALAS" -> ev.tipo == TipoAuditoriaEvento.SALA_INICIO || ev.tipo == TipoAuditoriaEvento.FINALIZACION || ev.tipo == TipoAuditoriaEvento.MODIFICACION
-                    "VENTAS" -> ev.tipo == TipoAuditoriaEvento.VENTA || ev.tipo == TipoAuditoriaEvento.EGRESO
-                    "MODIF" -> ev.tituloBadge.contains("STOCK") || ev.tipo == TipoAuditoriaEvento.PRODUCTO || ev.tipo == TipoAuditoriaEvento.MODIFICACION
+                    "PRECIOS" -> ev.accion == "PRECIO_BASE"
+                    "SALAS" -> ev.tipo == TipoAuditoriaEvento.SALA_INICIO || ev.tipo == TipoAuditoriaEvento.FINALIZACION
+                    "HORARIOS" -> ev.accion in setOf("ASIGNAR_TIEMPO", "AGREGAR_TIEMPO", "CAMBIO_TIEMPO")
+                    "VENTAS" -> ev.accion == "REGISTRO_VENTA"
+                    "SALIDAS" -> ev.accion in setOf("VENTA_DESCUENTO", "DESCUENTO_STOCK")
+                    "MODIF" -> ev.tipo == TipoAuditoriaEvento.PRODUCTO || ev.tipo == TipoAuditoriaEvento.MODIFICACION
                     "BORRADOS" -> ev.tipo == TipoAuditoriaEvento.ELIMINACION
                     else -> true
                 }
@@ -3868,7 +3857,7 @@ class MainActivity : AppCompatActivity() {
                     val enDisp = ev.dispositivo.lowercase().contains(q)
                     val enElem = ev.elemento.lowercase().contains(q)
                     val enCli = ev.cliente.lowercase().contains(q) || (ev.celular ?: "").lowercase().contains(q)
-                    val enDet = ev.detalles.lowercase().contains(q) || ev.tituloBadge.lowercase().contains(q)
+                    val enDet = ev.detalles.lowercase().contains(q) || ev.tituloBadge.lowercase().contains(q) || ev.referencia.lowercase().contains(q)
                     if (!enUser && !enDisp && !enElem && !enCli && !enDet) continue
                 }
 
@@ -3896,7 +3885,7 @@ class MainActivity : AppCompatActivity() {
                 listaAuditoriaEventos.addAll(eventos)
                 listaAuditoriaFiltrada.clear()
                 listaAuditoriaFiltrada.addAll(filtrados)
-                auditoriaAdapter.notifyDataSetChanged()
+                auditoriaAdapter.submitList(filtrados)
 
                 val tvVacio = findViewById<TextView>(R.id.tvAuditoriaVacio)
                 tvVacio?.visibility = if (filtrados.isEmpty()) View.VISIBLE else View.GONE
@@ -3919,9 +3908,10 @@ class MainActivity : AppCompatActivity() {
 
                 val tvDesglose = findViewById<TextView>(R.id.tvAuditoriaDesglose)
                 tvDesglose?.text = if (modoActual == "PRODUCTO") {
-                    "💲 $count1 Precios | 📦 $count3 Stock / Altas | 🗑️ $countBorrados Eliminados"
+                    "${filtrados.count { it.accion in setOf("VENTA_DESCUENTO", "DESCUENTO_STOCK") }} salidas · " +
+                        "${filtrados.count { it.accion == "REGISTRO_VENTA" && it.tipo == TipoAuditoriaEvento.VENTA }} ventas · $countBorrados anulaciones"
                 } else {
-                    "🛒 $count1 Ventas | 🎬 $count2 Salas/Vol. | ✏️ $count3 Ediciones | 🗑️ $countBorrados Eliminados"
+                    "$count2 asignaciones o cierres · $count3 cambios · $countBorrados anulaciones"
                 }
 
                 auditoriaPendienteActualizar = false
@@ -3942,14 +3932,14 @@ class MainActivity : AppCompatActivity() {
         btnTodos?.setBackgroundColor(if (auditFiltroTipo == "TODAS") colorActivo else colorInactivo)
         btnTodos?.setTextColor(if (auditFiltroTipo == "TODAS") Color.BLACK else Color.WHITE)
 
-        btnVentas?.setBackgroundColor(if (auditFiltroTipo == "VENTAS") colorActivo else colorInactivo)
-        btnVentas?.setTextColor(if (auditFiltroTipo == "VENTAS") Color.BLACK else Color.WHITE)
+        btnVentas?.setBackgroundColor(if (auditFiltroTipo in setOf("VENTAS", "PRECIOS")) colorActivo else colorInactivo)
+        btnVentas?.setTextColor(if (auditFiltroTipo in setOf("VENTAS", "PRECIOS")) Color.BLACK else Color.WHITE)
 
-        btnSalas?.setBackgroundColor(if (auditFiltroTipo == "SALAS" || auditFiltroTipo == "PRECIOS") colorActivo else colorInactivo)
-        btnSalas?.setTextColor(if (auditFiltroTipo == "SALAS" || auditFiltroTipo == "PRECIOS") Color.BLACK else Color.WHITE)
+        btnSalas?.setBackgroundColor(if (auditFiltroTipo in setOf("SALAS", "SALIDAS")) colorActivo else colorInactivo)
+        btnSalas?.setTextColor(if (auditFiltroTipo in setOf("SALAS", "SALIDAS")) Color.BLACK else Color.WHITE)
 
-        btnModif?.setBackgroundColor(if (auditFiltroTipo == "MODIF") colorActivo else colorInactivo)
-        btnModif?.setTextColor(if (auditFiltroTipo == "MODIF") Color.BLACK else Color.WHITE)
+        btnModif?.setBackgroundColor(if (auditFiltroTipo in setOf("MODIF", "HORARIOS")) colorActivo else colorInactivo)
+        btnModif?.setTextColor(if (auditFiltroTipo in setOf("MODIF", "HORARIOS")) Color.BLACK else Color.WHITE)
 
         btnBorrados?.setBackgroundColor(if (auditFiltroTipo == "BORRADOS") Color.parseColor("#FF5252") else colorInactivo)
         btnBorrados?.setTextColor(if (auditFiltroTipo == "BORRADOS") Color.WHITE else Color.parseColor("#FF5252"))
@@ -4193,7 +4183,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Cantidad o precio inválido.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                fun registrarPedido() {
+                fun registrarPedido(salida: SalidaInventario? = null) {
                     val nuevoId = database.child("registros").push().key ?: ""
                     val nuevoP = Pedido(nuevoId, cant, nom, pre, true, itemCat?.first.orEmpty(), itemCat != null)
                     sala.pedidos.add(nuevoP)
@@ -4205,7 +4195,6 @@ class MainActivity : AppCompatActivity() {
                     refrescarTotalUI()
 
                     if (!esNueva) {
-                        database.child("salas").child(sala.id.toString()).setValue(sala)
                         val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
                         val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
 
@@ -4223,8 +4212,12 @@ class MainActivity : AppCompatActivity() {
                             creadoPor = usuarioActual,
                             eliminado = false
                         )
-                        database.child("registros").child(nuevoId).setValue(pEntrada)
-                        database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
+                        val cambios = mapOf(
+                            "salas/${sala.id}" to sala,
+                            "registros/$nuevoId" to pEntrada,
+                            "auditoria_registros/$nuevoId" to pEntrada
+                        ) + auditoriaSalidas(listOfNotNull(salida), this, nuevoId, "Consumo en ${sala.nombre}")
+                        database.updateChildren(cambios)
                     }
                 }
 
@@ -4235,7 +4228,7 @@ class MainActivity : AppCompatActivity() {
                         if (anterior == null || actual == null) {
                             Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
                         } else {
-                            registrarPedido()
+                            registrarPedido(SalidaInventario(itemCat.first, nom, anterior, actual))
                         }
                     }
                 } else {
@@ -4441,8 +4434,8 @@ class MainActivity : AppCompatActivity() {
                     val pedidosPendientes = sala.pedidos.map { it.copy() }
                     btnConfirmar.isEnabled = false
                     btnAgregarPedido.isEnabled = false
-                    database.descontarPedidos(pedidosPendientes) { descontado ->
-                        if (!descontado) {
+                    database.descontarPedidos(pedidosPendientes) { salidas ->
+                        if (salidas == null) {
                             btnConfirmar.isEnabled = true
                             btnAgregarPedido.isEnabled = true
                             Toast.makeText(this, "Stock insuficiente o no se pudieron confirmar los pedidos.", Toast.LENGTH_LONG).show()
@@ -4471,6 +4464,7 @@ class MainActivity : AppCompatActivity() {
 
                         val cambios = mutableMapOf<String, Any?>("salas/${sala.id}" to sala)
                         if (reservaPrevia != null) cambios["reservas/${reservaPrevia.idFirebase}"] = null
+                        cambios.putAll(auditoriaSalidas(salidas, this, sala.id.toString(), "Consumo al iniciar ${sala.nombre}"))
                         database.updateChildren(cambios).addOnSuccessListener {
                             AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, sala.endTimeMillis!!)
 

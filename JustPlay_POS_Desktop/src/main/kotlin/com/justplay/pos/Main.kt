@@ -80,7 +80,8 @@ fun main() = application {
     val productCatalogService = remember { ProductCatalogService(localStorage, cloudSyncService) }
     val saleService = remember { SaleService(localStorage, cloudSyncService, productCatalogService, roomManagementService, appScope) { deviceSecurityService.auditActor() } }
     val barcodeScanner = remember { KeyboardBarcodeScanner() }
-    var operador by remember { mutableStateOf("") }
+    val operador by deviceSecurityService.operador.collectAsState()
+    var elegirOperador by remember { mutableStateOf(false) }
 
     val viewModel = remember {
         PosViewModel(
@@ -110,6 +111,7 @@ fun main() = application {
         title = "🎮 JustPlay POS & Gestión de Salas (PC Windows)",
         state = WindowState(width = 1200.dp, height = 780.dp),
         onPreviewKeyEvent = { keyEvent ->
+            if (operador?.vetado == true) return@Window false
             if (keyEvent.type == KeyEventType.KeyDown) {
                 // Tecla Enter para Flujo Rápido de Cobro y Confirmación (solo si no viene de una pistola de escaneo)
                 if (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) {
@@ -144,11 +146,8 @@ fun main() = application {
                             onExportMasterClick = { viewModel.exportMasterReport() },
                             onDismissExportNotification = { viewModel.dismissMasterExportNotification() },
                             onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
-                            operador = operador,
-                            onOperadorChange = { nombre ->
-                                operador = nombre
-                                deviceSecurityService.operatorName = nombre
-                            }
+                            operador = operador?.nombre.orEmpty(),
+                            onElegirOperador = { elegirOperador = true }
                         )
 
                         // Selector de Pestañas Principales (Minicine, Volantes, Just Dance, Tablero Reservas)
@@ -581,6 +580,25 @@ fun main() = application {
                 }
 
                 // DIÁLOGOS DE SEGURIDAD PERSISTENTES Y BLOQUEO DURO (SECURITY GUARDS)
+                if (elegirOperador) {
+                    SeleccionarOperadorDialog(
+                        operadorActual = operador?.id.orEmpty(),
+                        onSeleccion = deviceSecurityService::seleccionarOperador,
+                        onGuardado = { elegirOperador = false },
+                        onCerrar = { elegirOperador = false }
+                    )
+                } else if (operador?.vetado == true) {
+                    val personal = requireNotNull(operador)
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Empleado vetado") },
+                        text = { Text("${personal.nombre} · ${personal.motivo.ifBlank { "Acceso restringido por el administrador." }}") },
+                        confirmButton = {
+                            TextButton(onClick = { elegirOperador = true }) { Text("Cambiar operador") }
+                        }
+                    )
+                }
+
                 if (state.isDeviceRevoked) {
                     DeviceRevokedDialog(
                         deviceId = state.deviceId,

@@ -13,10 +13,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,30 +34,8 @@ fun TopStatusBar(
     onDismissExportNotification: () -> Unit = {},
     onCheckUpdatesClick: () -> Unit = {},
     operador: String = "",
-    onOperadorChange: (String) -> Unit = {}
+    onElegirOperador: () -> Unit = {}
 ) {
-    var editarOperador by remember { mutableStateOf(false) }
-    if (editarOperador) {
-        var nombre by remember { mutableStateOf(operador) }
-        AlertDialog(
-            onDismissRequest = { editarOperador = false },
-            title = { Text("Operador de caja") },
-            text = {
-                OutlinedTextField(
-                    value = nombre, onValueChange = { nombre = it }, singleLine = true,
-                    label = { Text("Nombre para la auditoría") }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onOperadorChange(nombre.trim())
-                    editarOperador = false
-                }) { Text("Guardar") }
-            },
-            dismissButton = { TextButton(onClick = { editarOperador = false }) { Text("Cancelar") } }
-        )
-    }
-
     Surface(
         color = CardDark,
         shadowElevation = 4.dp
@@ -155,7 +129,7 @@ fun TopStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                TextButton(onClick = { editarOperador = true }) {
+                TextButton(onClick = onElegirOperador) {
                     Text(if (operador.isBlank()) "Identificar operador" else "Operador · $operador")
                 }
                 val (statusColor, statusText) = when (state.syncStatus) {

@@ -484,6 +484,27 @@ class MainActivity : AppCompatActivity() {
             val tvDispositivoInfoBloqueo = findViewById<TextView>(R.id.tvDispositivoInfoBloqueo)
             val btnReintentarPin = findViewById<Button>(R.id.btnReintentarPin)
 
+            var avisoVetado: AlertDialog? = null
+            var vetoMostrado = false
+            fun mostrarEmpleadoVetado(user: UsuarioPresencia) {
+                val motivo = user.motivoBloqueo.ifBlank { "Acceso restringido por el administrador." }
+                layoutLoginPin.visibility = View.GONE
+                layoutBloqueo.visibility = View.VISIBLE
+                tvTituloBloqueo.text = "Empleado vetado"
+                tvMotivoBloqueo.text = "${user.nombre}: $motivo"
+                fabMain.visibility = View.GONE
+                drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+                if (!vetoMostrado) {
+                    vetoMostrado = true
+                    avisoVetado = AlertDialog.Builder(this)
+                        .setTitle("Empleado vetado")
+                        .setMessage(tvMotivoBloqueo.text)
+                        .setCancelable(false)
+                        .setPositiveButton("Cerrar app") { _, _ -> finishAffinity() }
+                        .show()
+                }
+            }
+
             fun refrescarInfoLogin() {
                 val user = PresenciaManager.obtenerUsuarioActualModel()
                 tvLoginDispositivoInfo.text = "📱 ${user.nombre} (${user.id})"
@@ -522,14 +543,9 @@ class MainActivity : AppCompatActivity() {
                 if (layoutTablero.visibility == View.VISIBLE && estaConectadoInternet) {
                     fabMain.visibility = View.VISIBLE
                 }
-            } else if (estabaAutenticado && userInicial.bloqueado) {
-                sesionIniciada = true
-                layoutLoginPin.visibility = View.GONE
-                layoutBloqueo.visibility = View.VISIBLE
-                tvTituloBloqueo.text = "🚫 Acceso Bloqueado"
-                tvMotivoBloqueo.text = userInicial.motivoBloqueo
-                fabMain.visibility = View.GONE
-                drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+            } else if (userInicial.bloqueado) {
+                sesionIniciada = estabaAutenticado
+                mostrarEmpleadoVetado(userInicial)
             } else if (estabaAutenticado && userInicial.estaExpirado()) {
                 sesionIniciada = true
                 layoutLoginPin.visibility = View.GONE
@@ -561,26 +577,17 @@ class MainActivity : AppCompatActivity() {
                 val user = PresenciaManager.obtenerUsuarioActualModel()
                 val pinConfigurado = user.pin.trim().ifEmpty { "0001" }
 
-                val esPinValido = pinIngresado == pinConfigurado || 
-                                  pinIngresado == "0001" || 
-                                  pinIngresado == "1234" || 
-                                  pinIngresado == "9999"
-
-                if (!esPinValido) {
+                if (user.bloqueado) {
+                    mostrarEmpleadoVetado(user)
+                    return@setOnClickListener
+                }
+                if (pinIngresado != pinConfigurado) {
                     tvLoginMensajeError.visibility = View.VISIBLE
-                    tvLoginMensajeError.text = "PIN incorrecto. (PIN inicial por defecto: 0001)"
+                    tvLoginMensajeError.text = "PIN incorrecto."
                     return@setOnClickListener
                 }
 
-                if (user.bloqueado && pinIngresado != "9999") {
-                    layoutLoginPin.visibility = View.GONE
-                    layoutBloqueo.visibility = View.VISIBLE
-                    tvTituloBloqueo.text = "🚫 Acceso Bloqueado"
-                    tvMotivoBloqueo.text = user.motivoBloqueo
-                    return@setOnClickListener
-                }
-
-                if (user.estaExpirado() && pinIngresado != "9999") {
+                if (user.estaExpirado()) {
                     layoutLoginPin.visibility = View.GONE
                     layoutBloqueo.visibility = View.VISIBLE
                     tvTituloBloqueo.text = "⏰ Acceso Expirado"
@@ -604,6 +611,11 @@ class MainActivity : AppCompatActivity() {
             }
 
             btnReintentarPin.setOnClickListener {
+                val user = PresenciaManager.obtenerUsuarioActualModel()
+                if (user.bloqueado && !versionObsoletaBloqueada) {
+                    mostrarEmpleadoVetado(user)
+                    return@setOnClickListener
+                }
                 layoutBloqueo.visibility = View.GONE
                 layoutLoginPin.visibility = View.VISIBLE
                 etLoginPin.text.clear()
@@ -614,14 +626,22 @@ class MainActivity : AppCompatActivity() {
             PresenciaManager.onEstadoCambioListener = { user ->
                 runOnUiThread {
                     refrescarInfoLogin()
+                    if (versionObsoletaBloqueada) return@runOnUiThread
+                    if (user.bloqueado) {
+                        mostrarEmpleadoVetado(user)
+                        return@runOnUiThread
+                    }
+                    if (vetoMostrado) {
+                        vetoMostrado = false
+                        avisoVetado?.dismiss()
+                        avisoVetado = null
+                        if (!sesionIniciada) {
+                            layoutBloqueo.visibility = View.GONE
+                            layoutLoginPin.visibility = View.VISIBLE
+                        }
+                    }
                     if (sesionIniciada) {
-                        if (user.bloqueado) {
-                            layoutBloqueo.visibility = View.VISIBLE
-                            tvTituloBloqueo.text = "🚫 Acceso Bloqueado"
-                            tvMotivoBloqueo.text = user.motivoBloqueo
-                            fabMain.visibility = View.GONE
-                            drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-                        } else if (user.estaExpirado()) {
+                        if (user.estaExpirado()) {
                             layoutBloqueo.visibility = View.VISIBLE
                             tvTituloBloqueo.text = "⏰ Acceso Expirado"
                             tvMotivoBloqueo.text = "Tu tiempo de conexión autorizado (${user.tipoTiempoAcceso}) ha finalizado. Solicita al Administrador reactivar tu sesión."
@@ -643,12 +663,14 @@ class MainActivity : AppCompatActivity() {
                     actualizarRelojesReservas()
                     verificarTiemposSalas()
 
-                    if (sesionIniciada) {
+                    if (sesionIniciada && !versionObsoletaBloqueada) {
                         val user = PresenciaManager.obtenerUsuarioActualModel()
-                        if (user.estaExpirado() || user.bloqueado) {
+                        if (user.bloqueado) {
+                            mostrarEmpleadoVetado(user)
+                        } else if (user.estaExpirado()) {
                             layoutBloqueo.visibility = View.VISIBLE
-                            tvTituloBloqueo.text = if (user.bloqueado) "🚫 Acceso Bloqueado" else "⏰ Acceso Expirado"
-                            tvMotivoBloqueo.text = if (user.bloqueado) user.motivoBloqueo else "Tu tiempo de conexión autorizado (${user.tipoTiempoAcceso}) ha finalizado."
+                            tvTituloBloqueo.text = "⏰ Acceso Expirado"
+                            tvMotivoBloqueo.text = "Tu tiempo de conexión autorizado (${user.tipoTiempoAcceso}) ha finalizado."
                             fabMain.visibility = View.GONE
                             drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
                         }
@@ -669,7 +691,6 @@ class MainActivity : AppCompatActivity() {
             navigationView.menu.add(0, 4, 3, "Clientes Vetados").setIcon(android.R.drawable.ic_menu_close_clear_cancel)
             navigationView.menu.add(0, 5, 4, "📦 Catálogo de Productos").setIcon(android.R.drawable.ic_menu_agenda)
             navigationView.menu.add(0, 6, 5, "💸 Salidas de Caja / Insumos").setIcon(android.R.drawable.ic_menu_save)
-            navigationView.menu.add(0, 7, 6, "🔒 Bloquear Pantalla").setIcon(android.R.drawable.ic_lock_lock)
             navigationView.menu.add(0, 8, 7, "🔄 Buscar Actualizaciones").setIcon(android.R.drawable.ic_popup_sync)
             navigationView.menu.add(0, 9, 8, "⏱️ Tabla de Tarifas Minicine").setIcon(android.R.drawable.ic_menu_agenda)
 
@@ -682,15 +703,6 @@ class MainActivity : AppCompatActivity() {
                         usuarioNombre = PresenciaManager.obtenerNombreUsuario(this),
                         usuarioRol = "Empleado"
                     )
-                } else if (item.itemId == 7 || item.title.toString().contains("Bloquear")) {
-                    sesionIniciada = false
-                    PresenciaManager.guardarSesionAutenticada(this, false)
-                    layoutLoginPin.visibility = View.VISIBLE
-                    etLoginPin.text.clear()
-                    tvLoginMensajeError.visibility = View.GONE
-                    fabMain.visibility = View.GONE
-                    drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
-                    refrescarInfoLogin()
                 } else if (item.itemId == 8 || item.title.toString().contains("Actualizaciones")) {
                     AppUpdateManager.verificarActualizacion(this, "Employ_JustPlay", mostrarToastSiNoHay = true)
                 } else if (item.itemId == 9 || item.title.toString().contains("Tabla de Tarifas")) {
@@ -1463,15 +1475,15 @@ class MainActivity : AppCompatActivity() {
                 dialog.setCancelable(true)
                 Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
             }
-            database.descontarPedidos(pedidos) { aplicado ->
-                if (!aplicado) {
+            database.descontarPedidos(pedidos) { salidas ->
+                if (salidas == null) {
                     permitirReintento("Stock insuficiente o no se pudo verificar el inventario.")
                     return@descontarPedidos
                 }
                 database.updateChildren(mapOf(
                     "registros/$clave" to venta,
                     "auditoria_registros/$clave" to venta
-                )).addOnSuccessListener {
+                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador")).addOnSuccessListener {
                     Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 }.addOnFailureListener {
@@ -2931,7 +2943,7 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Cantidad o precio inválido.", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }
-                fun registrarPedido() {
+                fun registrarPedido(salida: SalidaInventario? = null) {
                     val nuevoId = database.child("registros").push().key ?: ""
                     val nuevoPedido = Pedido(nuevoId, cant, nomStr, precioPedido, false, itemCat?.first.orEmpty(), itemCat != null)
                     sala.pedidos.add(nuevoPedido)
@@ -2939,7 +2951,6 @@ class MainActivity : AppCompatActivity() {
                     refrescarTotalUI()
 
                     if (!esNueva) {
-                        database.child("salas").child(sala.id.toString()).setValue(sala)
                     
                         val usuarioActual = PresenciaManager.obtenerNombreUsuario(this)
                         val pEntrada = RegistroEntry(
@@ -2958,8 +2969,12 @@ class MainActivity : AppCompatActivity() {
                             creadoPor = usuarioActual,
                             eliminado = false
                         )
-                        database.child("registros").child(nuevoId).setValue(pEntrada)
-                        database.child("auditoria_registros").child(nuevoId).setValue(pEntrada)
+                        val cambios = mapOf(
+                            "salas/${sala.id}" to sala,
+                            "registros/$nuevoId" to pEntrada,
+                            "auditoria_registros/$nuevoId" to pEntrada
+                        ) + auditoriaSalidas(listOfNotNull(salida), this, nuevoId, "Consumo en ${sala.nombre}")
+                        database.updateChildren(cambios)
                     }
                     etPedCantidad.text.clear()
                     etPedNombre.text.clear()
@@ -2974,7 +2989,7 @@ class MainActivity : AppCompatActivity() {
                         if (anterior == null || actual == null) {
                             Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
                         } else {
-                            registrarPedido()
+                            registrarPedido(SalidaInventario(itemCat.first, nomStr, anterior, actual))
                         }
                     }
                 } else {
@@ -3125,12 +3140,13 @@ class MainActivity : AppCompatActivity() {
                 llListaPedidos.descendants.filter { it.isClickable }.toList()
             controlesGuardado.forEach { it.isEnabled = false }
             val pedidosPendientes = if (esNueva) salaActualizada.pedidos else emptyList()
-            database.descontarPedidos(pedidosPendientes) { descontado ->
-                if (!descontado) {
+            database.descontarPedidos(pedidosPendientes) { salidas ->
+                if (salidas == null) {
                     controlesGuardado.forEach { it.isEnabled = true }
                     Toast.makeText(this, "Stock insuficiente o no se pudieron confirmar los pedidos.", Toast.LENGTH_LONG).show()
                     return@descontarPedidos
                 }
+                cambios.putAll(auditoriaSalidas(salidas, this, sala.id.toString(), "Consumo al iniciar ${sala.nombre}"))
                 database.updateChildren(cambios).addOnCompleteListener { resultado ->
                     if (resultado.isSuccessful) {
                         registrarGuardadoSala(salaActualizada, tiempoStr, metodoPago, tipoEdicion, salidaAnterior)
@@ -3622,7 +3638,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (::otgScanner.isInitialized && otgScanner.onKeyEvent(event)) {
+        val operador = PresenciaManager.obtenerUsuarioActualModel()
+        if (sesionIniciada && !versionObsoletaBloqueada && !operador.bloqueado && !operador.estaExpirado() &&
+            ::otgScanner.isInitialized && otgScanner.onKeyEvent(event)) {
             return true
         }
         return super.dispatchKeyEvent(event)

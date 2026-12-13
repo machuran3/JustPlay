@@ -44,7 +44,8 @@ class FirebaseSyncService(
     override suspend fun isPosAuthorized(): Boolean = withContext(Dispatchers.IO) {
         try {
             // Verificar si el dispositivo fue revocado o si el servicio global está deshabilitado
-            if (securityService != null && (!securityService.identity.isAuthorized || securityService.isDeviceRevokedFlow.value)) {
+            if (securityService != null && (!securityService.identity.isAuthorized ||
+                    securityService.isDeviceRevokedFlow.value || securityService.operador.value?.vetado == true)) {
                 return@withContext false
             }
 
@@ -140,7 +141,7 @@ class FirebaseSyncService(
             if (!legacyRecorded) {
                 val amounts = sale.items.groupBy { it.product.barcode }
                     .mapValues { (_, items) -> items.sumOf { it.quantity } }
-                check(adjustStock(amounts, sale.id) != null) {
+                check(adjustStockAudited(amounts, sale.id, sale.operatorName, "Venta POS", exigirAuditoria = true) != null) {
                     "No se pudo confirmar el inventario para ${sale.id}"
                 }
             }
@@ -464,7 +465,11 @@ class FirebaseSyncService(
         adjustStock(mapOf(barcode to quantitySold), movementId)?.get(barcode)
 
     override suspend fun adjustStock(amounts: Map<String, Int>, movementId: String): Map<String, Int>? =
-        withContext(Dispatchers.IO) {
+        adjustStockAudited(amounts, movementId, securityService?.auditActor() ?: "POS Desktop", "Movimiento de sala")
+
+    private suspend fun adjustStockAudited(
+        amounts: Map<String, Int>, movementId: String, actor: String, origen: String, exigirAuditoria: Boolean = false
+    ): Map<String, Int>? = withContext(Dispatchers.IO) {
             if (amounts.isEmpty()) return@withContext emptyMap()
             securityService?.validateAuthGuard("/productos_catalogo")
             val single = amounts.keys.singleOrNull()
@@ -482,6 +487,7 @@ class FirebaseSyncService(
                     token to data
                 }
                 val stockByBarcode = mutableMapOf<String, Int>()
+                val auditoria = mutableMapOf<String, com.google.gson.JsonObject>()
                 var changed = false
                 for ((barcode, quantity) in amounts) {
                     val product = if (single != null) node else node.getAsJsonObject(barcode) ?: return@withContext null
@@ -490,27 +496,68 @@ class FirebaseSyncService(
                     val movements = product.getAsJsonObject("movimientos_pos") ?: com.google.gson.JsonObject().also {
                         product.add("movimientos_pos", it)
                     }
-                    if (movements.has(movementId)) {
+                    val anterior = movements.get(movementId)
+                    val auditId = "$movementId-$barcode"
+                    if (anterior != null) {
                         stockByBarcode[barcode] = stock
+                        if (anterior.isJsonObject) auditoria[auditId] = anterior.asJsonObject
                         continue
                     }
                     val updated = stock.toLong() - quantity
                     if (updated !in 0L..Int.MAX_VALUE.toLong()) return@withContext null
                     stockByBarcode[barcode] = updated.toInt()
                     product.addProperty("stock_actual", updated)
-                    movements.addProperty(movementId, quantity)
+                    val ahora = java.util.Date()
+                    val evento = gson.toJsonTree(mapOf(
+                        "id" to auditId,
+                        "tipo_operacion" to if (quantity < 0) "DEVOLUCION_STOCK" else "VENTA_DESCUENTO",
+                        "codigo_barras" to barcode,
+                        "nombre_producto" to (product.get("nombre")?.takeIf { it.isJsonPrimitive }?.asString ?: barcode),
+                        "stock_anterior" to stock,
+                        "stock_nuevo" to updated,
+                        "usuario_nombre" to actor,
+                        "usuario_rol" to "POS Desktop",
+                        "dispositivo_modelo" to securityService?.identity?.pcName,
+                        "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
+                        "timestamp" to ahora.time,
+                        "referencia" to movementId,
+                        "detalles" to origen
+                    )).asJsonObject
+                    movements.add(movementId, evento)
+                    auditoria[auditId] = evento
                     changed = true
                 }
-                if (!changed) return@withContext stockByBarcode
+                if (!changed) {
+                    val publicada = publicarMovimientos(auditoria)
+                    return@withContext stockByBarcode.takeIf { publicada || !exigirAuditoria }
+                }
 
                 val put = Request.Builder().url(url).header("if-match", etag)
                     .put(gson.toJson(node).toRequestBody(jsonMediaType)).build()
                 val result = client.newCall(put).execute().use { it.code }
-                if (result in 200..299) return@withContext stockByBarcode
+                if (result in 200..299) {
+                    val publicada = publicarMovimientos(auditoria)
+                    return@withContext stockByBarcode.takeIf { publicada || !exigirAuditoria }
+                }
                 if (result != 412) return@withContext null
             }
             null
         }
+
+    private fun publicarMovimientos(eventos: Map<String, com.google.gson.JsonObject>): Boolean {
+        if (eventos.isEmpty()) return true
+        val request = Request.Builder().url("$baseUrl/auditoria_productos.json")
+            .patch(gson.toJson(eventos).toRequestBody(jsonMediaType)).build()
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) System.err.println("No se pudo sincronizar auditoría de inventario (${response.code}).")
+                response.isSuccessful
+            }
+        } catch (error: java.io.IOException) {
+            System.err.println("No se pudo sincronizar auditoría de inventario: ${error.message}")
+            false
+        }
+    }
 
     override suspend fun syncPendingOfflineSales(localStorage: ILocalStorage): Int = withContext(Dispatchers.IO) {
         var syncedCount = 0

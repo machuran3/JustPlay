@@ -111,20 +111,7 @@ class PosManagementManager(
             }
         }
 
-        val btnAuditoriaProd = Button(context).apply {
-            text = "📜 Ver Auditoría"
-            setBackgroundColor(Color.parseColor("#24283B"))
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                productAuditManager.mostrarDialogoHistorialAuditoriaProductos()
-            }
-        }
-
         btnRow.addView(btnNuevoProducto)
-        btnRow.addView(btnAuditoriaProd)
         container.addView(btnRow)
 
         val llListaProductos = LinearLayout(context).apply {

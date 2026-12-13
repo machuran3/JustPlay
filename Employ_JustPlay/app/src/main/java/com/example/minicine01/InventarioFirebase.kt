@@ -1,5 +1,6 @@
 package com.example.minicine01
 
+import android.content.Context
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
@@ -62,11 +63,41 @@ internal fun DatabaseReference.guardarProductoConStock(
     }, false)
 }
 
-internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTerminar: (Boolean) -> Unit) {
+internal data class SalidaInventario(
+    val codigo: String, val nombre: String, val anterior: Long, val actual: Long
+)
+
+internal fun auditoriaSalidas(
+    salidas: List<SalidaInventario>, context: Context, referencia: String, origen: String
+): Map<String, Any> {
+    val ahora = java.util.Date()
+    val fecha = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora)
+    val usuario = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Empleado" }
+    return salidas.associate { salida ->
+        val id = java.util.UUID.randomUUID().toString()
+        "auditoria_productos/$id" to mapOf(
+            "id" to id,
+            "tipo_operacion" to "VENTA_DESCUENTO",
+            "codigo_barras" to salida.codigo,
+            "nombre_producto" to salida.nombre,
+            "stock_anterior" to salida.anterior,
+            "stock_nuevo" to salida.actual,
+            "usuario_nombre" to usuario,
+            "usuario_rol" to "Empleado",
+            "dispositivo_modelo" to DeviceInfoProvider.getDeviceModel(),
+            "fecha_hora" to fecha,
+            "timestamp" to ahora.time,
+            "referencia" to referencia,
+            "detalles" to origen
+        )
+    }
+}
+
+internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTerminar: (List<SalidaInventario>?) -> Unit) {
     val cantidades = pedidos.filter { it.barcode.isNotBlank() }
         .groupBy { it.barcode }.mapValues { (_, lineas) -> lineas.sumOf { it.cantidad.toLong() } }
     if (cantidades.isEmpty()) {
-        alTerminar(true)
+        alTerminar(emptyList())
         return
     }
     val movimiento = java.util.UUID.randomUUID().toString()
@@ -89,9 +120,21 @@ internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTermina
         }
 
         override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-            alTerminar(error == null && committed && cantidades.keys.all {
-                snapshot?.child(it)?.child("ultimo_descuento")?.getValue(String::class.java) == movimiento
-            })
+            val confirmado = error == null && committed && snapshot != null && cantidades.keys.all {
+                snapshot.child(it).child("ultimo_descuento").getValue(String::class.java) == movimiento
+            }
+            if (!confirmado) {
+                alTerminar(null)
+                return
+            }
+            val salidas = cantidades.map { (codigo, cantidad) ->
+                val producto = snapshot.child(codigo)
+                val actual = requireNotNull(producto.child("stock_actual").getValue(Long::class.java))
+                val nombre = producto.child("nombre").getValue(String::class.java)
+                    ?: pedidos.first { it.barcode == codigo }.nombre
+                SalidaInventario(codigo, nombre, actual + cantidad, actual)
+            }
+            alTerminar(salidas)
         }
     }, false)
 }

@@ -6,6 +6,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -29,6 +33,8 @@ data class DeviceIdentity(
     var sessionToken: String,
     var isAuthorized: Boolean = true
 )
+
+data class OperadorPOS(val id: String, val nombre: String, val vetado: Boolean, val motivo: String)
 
 class UpgradeRequiredException(message: String) : RuntimeException(message)
 class UnauthorizedException(message: String) : RuntimeException(message)
@@ -55,9 +61,40 @@ class DeviceSecurityService(
 
     private val identityFile = File(configDir, "device_identity.json")
     val identity: DeviceIdentity
-    @Volatile var operatorName: String = ""
+    private val _operador = MutableStateFlow<OperadorPOS?>(null)
+    val operador: StateFlow<OperadorPOS?> = _operador.asStateFlow()
 
-    fun auditActor(): String = operatorName.ifBlank { identity.pcName }
+    fun auditActor(): String = _operador.value?.nombre ?: identity.pcName
+
+    suspend fun seleccionarOperador(id: String) {
+        val identificador = id.trim().lowercase(Locale.ROOT)
+        require(identificador.matches(Regex("[0-9a-f]{8}"))) { "Ingresa el ID de ocho caracteres que aparece en Employ o Admin." }
+        _operador.value = consultarOperador(identificador)
+    }
+
+    private suspend fun consultarOperador(id: String): OperadorPOS = coroutineScope {
+        val nombre = async(Dispatchers.IO) { leerCampoPersonal(id, "nombre")?.asString.orEmpty() }
+        val app = async(Dispatchers.IO) { leerCampoPersonal(id, "app")?.asString.orEmpty() }
+        val vetado = async(Dispatchers.IO) { leerCampoPersonal(id, "bloqueado")?.asBoolean == true }
+        val registrado = nombre.await()
+        check(app.await().contains("Employ", ignoreCase = true) && registrado.isNotBlank()) {
+            "Ese ID no corresponde a un empleado registrado."
+        }
+        val bloqueado = vetado.await()
+        val motivo = if (bloqueado) withContext(Dispatchers.IO) {
+            leerCampoPersonal(id, "motivoBloqueo")?.asString.orEmpty()
+        } else ""
+        OperadorPOS(id, registrado, bloqueado, motivo)
+    }
+
+    private fun leerCampoPersonal(id: String, campo: String): com.google.gson.JsonPrimitive? {
+        val request = Request.Builder().url("$baseUrl/presencia_usuarios/$id/$campo.json").get().build()
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("No se pudo verificar el empleado (${response.code}).")
+            val value = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+            value?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive
+        }
+    }
 
     private val _isDeviceRevokedFlow = MutableStateFlow(false)
     val isDeviceRevokedFlow: StateFlow<Boolean> = _isDeviceRevokedFlow.asStateFlow()
@@ -80,6 +117,30 @@ class DeviceSecurityService(
             configDir.mkdirs()
         }
         identity = loadOrCreateIdentity()
+
+        scope.launch {
+            operador.map { it?.id }.distinctUntilChanged().collectLatest { id ->
+                if (id == null) return@collectLatest
+                while (isActive) {
+                    delay(5_000)
+                    try {
+                        val actual = leerCampoPersonal(id, "bloqueado")?.asBoolean == true
+                        val previo = _operador.value
+                        if (previo?.id == id && previo.vetado != actual) {
+                            // Recheck the identity when the flag changes or its profile disappears.
+                            val actualizado = try {
+                                consultarOperador(id)
+                            } catch (_: IllegalStateException) {
+                                previo.copy(vetado = true, motivo = "El operador ya no está registrado.")
+                            }
+                            _operador.update { if (it?.id == id) actualizado else it }
+                        }
+                    } catch (_: java.io.IOException) {
+                        // Keep the last verified status until connectivity returns.
+                    }
+                }
+            }
+        }
 
         // Shutdown hook para marcar OFFLINE al salir
         Runtime.getRuntime().addShutdownHook(Thread {
@@ -358,6 +419,9 @@ class DeviceSecurityService(
      * y un token de dispositivo autorizado (401).
      */
     fun validateAuthGuard(endpoint: String = "") {
+        if (_operador.value?.vetado == true) {
+            throw UnauthorizedException("Operador vetado. Selecciona otro operador autorizado.")
+        }
         if (_isVersionObsoleteFlow.value) {
             throw UpgradeRequiredException("HTTP 426 Upgrade Required: Tu versión de JustPlay POS (v$appVersion) está obsoleta. Es obligatorio actualizar a v${_minRequiredVersionFlow.value}.")
         }

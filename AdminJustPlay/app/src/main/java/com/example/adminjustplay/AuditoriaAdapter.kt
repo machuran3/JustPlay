@@ -5,7 +5,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.cardview.widget.CardView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 
 enum class TipoAuditoriaEvento {
@@ -34,135 +35,83 @@ data class AuditoriaEvento(
     val monto: Double = 0.0,
     val metodoPago: String = "",
     val comprobanteUri: String? = null,
-    val detalles: String = ""
+    val detalles: String = "",
+    val stockAnterior: Long? = null,
+    val stockActual: Long? = null,
+    val accion: String = "",
+    val referencia: String = ""
 )
 
+
 class AuditoriaAdapter(
-    private val listaEventos: List<AuditoriaEvento>,
     private val onVerComprobante: (AuditoriaEvento) -> Unit
-) : RecyclerView.Adapter<AuditoriaAdapter.AuditoriaViewHolder>() {
+) : ListAdapter<AuditoriaEvento, AuditoriaAdapter.AuditoriaViewHolder>(diff) {
 
     class AuditoriaViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val card: CardView = view.findViewById(R.id.cardAuditoriaEvento)
-        val tvBadgeTipo: TextView = view.findViewById(R.id.tvAuditBadgeTipo)
-        val tvFechaHora: TextView = view.findViewById(R.id.tvAuditFechaHora)
-        val tvUsuario: TextView = view.findViewById(R.id.tvAuditUsuario)
-        val tvDispositivo: TextView = view.findViewById(R.id.tvAuditDispositivo)
-        val tvElemento: TextView = view.findViewById(R.id.tvAuditElemento)
-        val tvCliente: TextView = view.findViewById(R.id.tvAuditCliente)
-        val tvMontoPago: TextView = view.findViewById(R.id.tvAuditMontoPago)
-        val tvDetalles: TextView = view.findViewById(R.id.tvAuditDetalles)
-        val btnVerComprobante: TextView = view.findViewById(R.id.btnVerComprobanteAudit)
+        val accion: TextView = view.findViewById(R.id.tvAuditBadgeTipo)
+        val fecha: TextView = view.findViewById(R.id.tvAuditFechaHora)
+        val usuario: TextView = view.findViewById(R.id.tvAuditUsuario)
+        val dispositivo: TextView = view.findViewById(R.id.tvAuditDispositivo)
+        val elemento: TextView = view.findViewById(R.id.tvAuditElemento)
+        val cliente: TextView = view.findViewById(R.id.tvAuditCliente)
+        val monto: TextView = view.findViewById(R.id.tvAuditMontoPago)
+        val detalles: TextView = view.findViewById(R.id.tvAuditDetalles)
+        val stock: TextView = view.findViewById(R.id.tvAuditStock)
+        val comprobante: TextView = view.findViewById(R.id.btnVerComprobanteAudit)
+
+        fun mostrar(campo: TextView, valor: String) {
+            campo.text = valor
+            campo.visibility = if (valor.isBlank()) View.GONE else View.VISIBLE
+        }
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AuditoriaViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_auditoria_evento, parent, false)
-        return AuditoriaViewHolder(view)
-    }
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AuditoriaViewHolder =
+        AuditoriaViewHolder(LayoutInflater.from(parent.context).inflate(R.layout.item_auditoria_evento, parent, false))
 
     override fun onBindViewHolder(holder: AuditoriaViewHolder, position: Int) {
-        val ev = listaEventos[position]
-
-        // Badge y color según tipo
-        holder.tvBadgeTipo.text = ev.tituloBadge
-        when {
-            ev.tituloBadge.contains("PRECIO") -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FFD54F"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.VENTA -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#00E676"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.SALA_INICIO -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#DEFF9A"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.MODIFICACION -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FFB300"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.FINALIZACION -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#64B5F6"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.ELIMINACION -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FF5252"))
-                holder.tvBadgeTipo.setTextColor(Color.WHITE)
-            }
-            ev.tipo == TipoAuditoriaEvento.EGRESO -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#FF8A80"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
-            ev.tipo == TipoAuditoriaEvento.PRODUCTO -> {
-                holder.tvBadgeTipo.setBackgroundColor(Color.parseColor("#00E5FF"))
-                holder.tvBadgeTipo.setTextColor(Color.BLACK)
-            }
+        val evento = getItem(position)
+        holder.accion.text = evento.tituloBadge
+        val color = when (evento.tipo) {
+            TipoAuditoriaEvento.ELIMINACION, TipoAuditoriaEvento.EGRESO -> "#FF9F9F"
+            TipoAuditoriaEvento.MODIFICACION -> "#FFD480"
+            TipoAuditoriaEvento.VENTA -> "#A2E4BD"
+            else -> "#A7D8FF"
         }
-
-        holder.tvFechaHora.text = "⏰ ${ev.fechaHora}"
-
-        // Usuario y rol (resalta quién puso el precio o modificó el catálogo)
-        val rolTexto = if (ev.usuarioRol.isNotBlank()) " (${ev.usuarioRol})" else ""
-        val etiquetaUsuario = if (ev.tituloBadge.contains("PRECIO")) "👤 Precio fijado por" else "🧑‍💼 Usuario"
-        holder.tvUsuario.text = "$etiquetaUsuario: ${ev.usuarioNombre}$rolTexto"
-
-        // Dispositivo
-        if (ev.dispositivo.isNotBlank()) {
-            holder.tvDispositivo.visibility = View.VISIBLE
-            holder.tvDispositivo.text = "📱 Dispositivo: ${ev.dispositivo}"
-        } else {
-            holder.tvDispositivo.visibility = View.GONE
-        }
-
-        // Elemento
-        holder.tvElemento.text = ev.elemento
-
-        // Cliente
-        if (ev.cliente.isNotBlank()) {
-            holder.tvCliente.visibility = View.VISIBLE
-            val celText = if (!ev.celular.isNullOrBlank() && ev.celular != "S/N") " (📱 Cel: ${ev.celular})" else ""
-            holder.tvCliente.text = "👤 Cliente: ${ev.cliente}$celText"
-        } else {
-            holder.tvCliente.visibility = View.GONE
-        }
-
-        // Monto y pago
-        if (ev.monto > 0 || ev.metodoPago.isNotBlank()) {
-            holder.tvMontoPago.visibility = View.VISIBLE
-            val esPrecio = ev.tituloBadge.contains("PRECIO")
-            val signo = if (ev.tipo == TipoAuditoriaEvento.EGRESO) "-" else ""
-            val colorMonto = when {
-                esPrecio -> "#FFD54F"
-                ev.tipo == TipoAuditoriaEvento.EGRESO || ev.tipo == TipoAuditoriaEvento.ELIMINACION -> "#FF5252"
-                else -> "#00E676"
+        holder.accion.setTextColor(Color.parseColor(color))
+        holder.elemento.text = evento.elemento
+        val rol = evento.usuarioRol.takeIf { it.isNotBlank() && it != "Venta" }?.let { " · $it" }.orEmpty()
+        holder.usuario.text = "Por ${evento.usuarioNombre.ifBlank { "autor sin registrar" }}$rol"
+        holder.fecha.text = evento.fechaHora.ifBlank { "Fecha y hora sin registrar" }
+        val stock = if (evento.stockAnterior != null && evento.stockActual != null) {
+            val delta = evento.stockActual - evento.stockAnterior
+            val cambio = when {
+                delta < 0 -> "Salida de ${-delta} unid."
+                delta > 0 -> "Entrada de $delta unid."
+                else -> "Sin cambio de stock"
             }
-            holder.tvMontoPago.setTextColor(Color.parseColor(colorMonto))
-            val metodoText = if (ev.metodoPago.isNotBlank()) " (${ev.metodoPago})" else ""
-            val etiquetaMonto = if (esPrecio) "💲 Precio Asignado" else if (ev.tipo == TipoAuditoriaEvento.EGRESO) "Egreso" else "Importe"
-            holder.tvMontoPago.text = "💰 $etiquetaMonto: $signo${ev.monto} Bs$metodoText"
-        } else {
-            holder.tvMontoPago.visibility = View.GONE
-        }
-
-        // Detalles
-        if (ev.detalles.isNotBlank()) {
-            holder.tvDetalles.visibility = View.VISIBLE
-            holder.tvDetalles.text = "📝 ${ev.detalles}"
-        } else {
-            holder.tvDetalles.visibility = View.GONE
-        }
-
-        // Comprobante
-        if (!ev.comprobanteUri.isNullOrBlank()) {
-            holder.btnVerComprobante.visibility = View.VISIBLE
-            holder.btnVerComprobante.setOnClickListener {
-                onVerComprobante(ev)
-            }
-        } else {
-            holder.btnVerComprobante.visibility = View.GONE
-        }
+            "Stock ${evento.stockAnterior} → ${evento.stockActual} unid.\n$cambio"
+        } else ""
+        holder.mostrar(holder.stock, stock)
+        holder.mostrar(holder.cliente, evento.cliente.takeIf { it.isNotBlank() }?.let {
+            val celular = evento.celular?.takeIf { it.isNotBlank() && it != "S/N" }
+            listOfNotNull("Cliente $it", celular).joinToString(" · ")
+        }.orEmpty())
+        holder.mostrar(holder.monto, if (evento.metodoPago.isNotBlank()) {
+            "Importe ${evento.monto} Bs · ${evento.metodoPago}"
+        } else "")
+        val referencia = evento.referencia.takeIf { it.isNotBlank() }?.let { "Referencia $it" }
+        holder.mostrar(holder.detalles, listOfNotNull(evento.detalles.takeIf { it.isNotBlank() }, referencia).joinToString("\n"))
+        holder.mostrar(holder.dispositivo, evento.dispositivo.takeIf { it.isNotBlank() }?.let { "Dispositivo $it" }.orEmpty())
+        holder.comprobante.visibility = if (evento.comprobanteUri.isNullOrBlank()) View.GONE else View.VISIBLE
+        holder.comprobante.setOnClickListener { onVerComprobante(evento) }
     }
 
-    override fun getItemCount() = listaEventos.size
+    companion object {
+        private val diff = object : DiffUtil.ItemCallback<AuditoriaEvento>() {
+            override fun areItemsTheSame(old: AuditoriaEvento, new: AuditoriaEvento): Boolean =
+                old.id == new.id && old.accion == new.accion
+
+            override fun areContentsTheSame(old: AuditoriaEvento, new: AuditoriaEvento): Boolean = old == new
+        }
+    }
 }

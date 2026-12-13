@@ -51,6 +51,11 @@ class FirebaseInventoryTest {
                 }
             }
         }
+        server.createContext("/auditoria_productos.json") { exchange ->
+            exchange.requestBody.close()
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
         server.start()
         try {
             val service = FirebaseSyncService("http://127.0.0.1:${server.address.port}")
@@ -73,6 +78,7 @@ class FirebaseInventoryTest {
         val product = AtomicReference("""{"stock_actual":8}""")
         val deductions = AtomicInteger()
         val publications = AtomicInteger()
+        val movimientoAuditado = AtomicReference<com.google.gson.JsonObject>()
         val id = "VENTA_PC_V2_prueba"
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
@@ -105,6 +111,11 @@ class FirebaseInventoryTest {
                             200
                         }
                     }
+                    method == "PATCH" && path == "/auditoria_productos.json" -> {
+                        val movimientos = JsonParser.parseString(request).asJsonObject
+                        movimientoAuditado.set(movimientos.entrySet().single().value.asJsonObject)
+                        200
+                    }
                     method == "PATCH" && path == "/.json" -> {
                         if (publications.incrementAndGet() == 1) {
                             503
@@ -133,6 +144,9 @@ class FirebaseInventoryTest {
             assertTrue(servicio.syncSale(venta))
             assertTrue(servicio.syncSale(venta))
             assertEquals(1, deductions.get())
+            assertEquals(8, movimientoAuditado.get()["stock_anterior"].asInt)
+            assertEquals(6, movimientoAuditado.get()["stock_nuevo"].asInt)
+            assertEquals(venta.operatorName, movimientoAuditado.get()["usuario_nombre"].asString)
             assertEquals(2, publications.get())
             assertEquals(6, JsonParser.parseString(product.get()).asJsonObject["stock_actual"].asInt)
         } finally {

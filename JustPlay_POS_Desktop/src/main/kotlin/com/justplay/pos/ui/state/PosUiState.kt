@@ -24,6 +24,8 @@ data class PosUiState(
     val scanErrorMessage: String? = null,
     val isPaymentDialogOpen: Boolean = false,
     val isProductManagerOpen: Boolean = false,
+    val catalogMutationInProgress: Boolean = false,
+    val catalogMutationError: String? = null,
     val selectedProductForEdit: Product? = null,
     val isHistoryDialogOpen: Boolean = false,
     val isSettingsDialogOpen: Boolean = false,

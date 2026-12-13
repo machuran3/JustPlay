@@ -19,7 +19,7 @@ interface ILocalStorage {
     suspend fun getUnsyncedSales(): List<SaleTransaction>
     suspend fun markSaleAsSynced(saleId: String)
     suspend fun getAllSales(limit: Int = 100): List<SaleTransaction>
-    suspend fun cacheProducts(products: List<Product>)
+    suspend fun cacheProducts(products: List<Product>, replace: Boolean = false)
     suspend fun getCachedProducts(): List<Product>
     suspend fun queuePendingCatalogSync(barcode: String, action: String, product: Product?)
     suspend fun getPendingCatalogSync(): List<PendingCatalogItem>

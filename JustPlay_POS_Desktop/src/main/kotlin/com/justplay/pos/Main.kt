@@ -512,7 +512,9 @@ fun main() = application {
                         prefillBarcode = state.manualBarcodeText,
                         existingProducts = state.productsCatalog,
                         workerPermissions = state.workerPermissions,
-                        onSaveProduct = { prod, oldCode -> viewModel.saveProduct(prod, oldCode) },
+                        isSaving = state.catalogMutationInProgress,
+                        saveError = state.catalogMutationError,
+                        onSaveProduct = viewModel::saveProduct,
                         onDeleteProduct = { viewModel.deleteProduct(it) },
                         onDismiss = { viewModel.closeProductManager() }
                     )

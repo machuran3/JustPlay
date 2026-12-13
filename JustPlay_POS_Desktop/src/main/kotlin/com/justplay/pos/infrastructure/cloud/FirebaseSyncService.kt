@@ -319,42 +319,46 @@ class FirebaseSyncService(
         }
     }
 
-    override suspend fun pushProductToCloud(product: Product, includeStock: Boolean): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun pushProductToCloud(product: Product, includeStock: Boolean, expectedStock: Int?): Boolean = withContext(Dispatchers.IO) {
         try {
-            securityService?.validateAuthGuard("/productos_catalogo")
+            val security = securityService ?: return@withContext false
+            if (includeStock && product.currentStock < 0) return@withContext false
 
             val url = "$baseUrl/productos_catalogo/${product.barcode}.json"
-            val before = client.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            val (etag, before) = client.newCall(
+                Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+            ).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
-                gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                val revision = response.header("ETag") ?: return@withContext false
+                revision to gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
                     ?.takeUnless { it.isJsonNull }?.asJsonObject
             }
+            // A metadata replay must never recreate a product that another terminal deleted.
+            if (before == null && (!includeStock || expectedStock != null)) return@withContext false
             val stockBefore = (before?.get("stock_actual") ?: before?.get("currentStock"))?.asInt ?: 0
+            if (expectedStock != null && expectedStock != stockBefore) return@withContext false
             val priceBefore = (before?.get("precio_unitario") ?: before?.get("unitPrice"))?.asDouble ?: 0.0
             val stockAfter = if (includeStock) product.currentStock else stockBefore
-            val payload = mutableMapOf<String, Any>(
-                "codigo_barras" to product.barcode,
-                "nombre" to product.name,
-                "gramaje" to product.gramaje,
-                "categoria" to product.category,
-                "precio_unitario" to product.unitPrice,
-                "costo_compra" to product.costPrice,
-                "stock_minimo_alerta" to product.minStockAlert,
-                "activo" to product.active,
-                "unidad_medida" to product.unitOfMeasure,
-                "fecha_actualizacion" to product.lastUpdated
-            )
-            if (includeStock) payload["stock_actual"] = product.currentStock
-            val jsonBody = gson.toJson(payload).toRequestBody(jsonMediaType)
-
-            val request = Request.Builder()
-                .url(url)
-                .patch(jsonBody)
-                .build()
-
-            val success = client.newCall(request).execute().use { response ->
-                response.isSuccessful
+            // Older queued edits have no baseline, so they cannot replace the live stock.
+            if (before != null && includeStock && expectedStock == null && stockAfter != stockBefore) return@withContext false
+            lateinit var escribirCampos: Map<String, Any>
+            val autorizado = security.verifyInventoryPermission { permiso ->
+                escribirCampos = if (before == null || permiso.editarProducto) camposProducto(product)
+                    else mapOf("fecha_actualizacion" to product.lastUpdated)
+                when {
+                    before == null -> permiso.crearProducto
+                    includeStock -> permiso.ajustarStock
+                    else -> permiso.editarProducto
+                }
             }
+            if (!autorizado) return@withContext false
+
+            val payload = before?.deepCopy() ?: com.google.gson.JsonObject()
+            escribirCampos.forEach { (field, value) -> payload.add(field, gson.toJsonTree(value)) }
+            if (includeStock) payload.addProperty("stock_actual", stockAfter)
+            val request = Request.Builder().url(url).header("if-match", etag)
+                .put(gson.toJson(payload).toRequestBody(jsonMediaType)).build()
+            val success = client.newCall(request).execute().use { response -> response.isSuccessful }
 
             if (success) {
                 try {
@@ -368,7 +372,7 @@ class FirebaseSyncService(
                         "nombre_producto" to product.name,
                         "categoria" to product.category,
                         "precio_anterior" to priceBefore,
-                        "precio_nuevo" to product.unitPrice,
+                        "precio_nuevo" to (payload.get("precio_unitario")?.asDouble ?: priceBefore),
                         "stock_anterior" to stockBefore,
                         "stock_nuevo" to stockAfter,
                         "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
@@ -392,9 +396,80 @@ class FirebaseSyncService(
         }
     }
 
+    private fun camposProducto(product: Product): Map<String, Any> = mapOf(
+        "codigo_barras" to product.barcode,
+        "nombre" to product.name,
+        "gramaje" to product.gramaje,
+        "categoria" to product.category,
+        "precio_unitario" to product.unitPrice,
+        "costo_compra" to product.costPrice,
+        "stock_minimo_alerta" to product.minStockAlert,
+        "activo" to product.active,
+        "unidad_medida" to product.unitOfMeasure,
+        "fecha_actualizacion" to product.lastUpdated
+    )
+
+    override suspend fun renameProductInCloud(
+        original: Product, updated: Product, includeStock: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val security = securityService ?: return@withContext false
+        try {
+            val url = "$baseUrl/productos_catalogo.json"
+            val (etag, catalogo) = client.newCall(
+                Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+            ).execute().use { respuesta ->
+                if (!respuesta.isSuccessful) return@withContext false
+                val revision = respuesta.header("ETag") ?: return@withContext false
+                val nodo = gson.fromJson(respuesta.body?.string(), com.google.gson.JsonElement::class.java)
+                    ?.takeIf { it.isJsonObject }?.asJsonObject ?: return@withContext false
+                revision to nodo
+            }
+            if (catalogo.has(updated.barcode)) return@withContext false
+            val registrado = catalogo.getAsJsonObject(original.barcode) ?: return@withContext false
+            val saldo = (registrado.get("stock_actual") ?: registrado.get("currentStock"))?.asInt ?: 0
+            if (includeStock && (saldo != original.currentStock || updated.currentStock < 0)) return@withContext false
+            if (!security.verifyInventoryPermission {
+                    it.editarProducto && it.crearProducto && it.eliminarProducto && (!includeStock || it.ajustarStock)
+                }) return@withContext false
+
+            camposProducto(updated).forEach { (key, value) -> registrado.add(key, gson.toJsonTree(value)) }
+            if (includeStock) registrado.addProperty("stock_actual", updated.currentStock)
+            catalogo.remove(original.barcode)
+            catalogo.add(updated.barcode, registrado)
+            val request = Request.Builder().url(url).header("if-match", etag)
+                .put(gson.toJson(catalogo).toRequestBody(jsonMediaType)).build()
+            val confirmado = client.newCall(request).execute().use { it.isSuccessful }
+            if (confirmado) {
+                val id = java.util.UUID.randomUUID().toString()
+                val ahora = java.util.Date()
+                val auditoria = gson.toJsonTree(mapOf(
+                    "id" to id,
+                    "tipo_operacion" to "MIGRACION_CODIGO",
+                    "codigo_barras" to updated.barcode,
+                    "nombre_producto" to updated.name,
+                    "usuario_nombre" to security.auditActor(),
+                    "usuario_rol" to "POS Desktop",
+                    "dispositivo_modelo" to security.identity.pcName,
+                    "stock_anterior" to saldo,
+                    "stock_nuevo" to if (includeStock) updated.currentStock else saldo,
+                    "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
+                    "timestamp" to ahora.time,
+                    "detalles" to "Código ${original.barcode} → ${updated.barcode}"
+                )).asJsonObject
+                publicarMovimientos(mapOf(id to auditoria))
+            }
+            confirmado
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
     override suspend fun deleteProductFromCloud(barcode: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            securityService?.validateAuthGuard("/productos_catalogo")
+            if (securityService?.verifyInventoryPermission { it.eliminarProducto } != true) {
+                return@withContext false
+            }
 
             val request = Request.Builder()
                 .url("$baseUrl/productos_catalogo/$barcode.json")

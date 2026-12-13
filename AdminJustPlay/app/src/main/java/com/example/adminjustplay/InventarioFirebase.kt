@@ -39,25 +39,70 @@ internal fun DatabaseReference.guardarProductoConStock(
     campos: Map<String, Any>,
     stockNuevo: Int?,
     incremento: Int?,
+    crear: Boolean,
+    saldoEsperado: Int?,
     alTerminar: (anterior: Int?, actual: Int?) -> Unit
 ) {
     runTransaction(object : Transaction.Handler {
         private var previo = 0
         private var siguiente = 0
+        private var aplicado = false
 
         override fun doTransaction(producto: MutableData): Transaction.Result {
+            aplicado = false
+            val existe = producto.value != null
+            if (crear == existe) return Transaction.success(producto)
             val stock = producto.child("stock_actual")
             previo = stock.getValue(Int::class.java) ?: producto.child("currentStock").getValue(Int::class.java) ?: 0
+            if (saldoEsperado != null && previo != saldoEsperado) return Transaction.success(producto)
             val cantidad = incremento?.let { previo.toLong() + it } ?: (stockNuevo ?: previo).toLong()
             if (cantidad !in 0L..Int.MAX_VALUE.toLong()) return Transaction.abort()
             siguiente = cantidad.toInt()
             for ((campo, valor) in campos) producto.child(campo).value = valor
             if (stockNuevo != null || incremento != null) stock.value = siguiente
+            aplicado = true
             return Transaction.success(producto)
         }
 
         override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-            if (error == null && committed) alTerminar(previo, siguiente)
+            if (error == null && committed && aplicado) alTerminar(previo, siguiente)
+            else alTerminar(null, null)
+        }
+    }, false)
+}
+
+internal fun DatabaseReference.migrarCodigoProducto(
+    desde: String, hasta: String, campos: Map<String, Any>, stockNuevo: Int?,
+    incremento: Int?, saldoEsperado: Int?, alTerminar: (Int?, Int?) -> Unit
+) {
+    runTransaction(object : Transaction.Handler {
+        private var previo = 0
+        private var siguiente = 0
+        private var aplicado = false
+
+        override fun doTransaction(catalogo: MutableData): Transaction.Result {
+            aplicado = false
+            val origen = catalogo.child(desde)
+            val destino = catalogo.child(hasta)
+            val migrado = origen.value ?: return Transaction.success(catalogo)
+            if (destino.value != null) return Transaction.success(catalogo)
+            previo = origen.child("stock_actual").getValue(Int::class.java)
+                ?: origen.child("currentStock").getValue(Int::class.java) ?: 0
+            if (saldoEsperado != null && saldoEsperado != previo) return Transaction.success(catalogo)
+            val cantidad = incremento?.let { previo.toLong() + it } ?: (stockNuevo ?: previo).toLong()
+            if (cantidad !in 0L..Int.MAX_VALUE.toLong()) return Transaction.abort()
+            siguiente = cantidad.toInt()
+
+            destino.value = migrado
+            campos.forEach { (key, value) -> destino.child(key).value = value }
+            destino.child("stock_actual").value = siguiente
+            origen.value = null
+            aplicado = true
+            return Transaction.success(catalogo)
+        }
+
+        override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+            if (error == null && committed && aplicado) alTerminar(previo, siguiente)
             else alTerminar(null, null)
         }
     }, false)
@@ -139,13 +184,44 @@ internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTermina
     }, false)
 }
 
-internal fun DatabaseReference.devolverPedidos(pedidos: List<Pedido>): com.google.android.gms.tasks.Task<Void> {
-    val devoluciones = pedidos.filter { it.barcode.isNotBlank() }
-        .groupBy { it.barcode }
-        .map { (codigo, lineas) ->
-            "$codigo/stock_actual" to com.google.firebase.database.ServerValue.increment(lineas.sumOf { it.cantidad.toLong() })
-        }.toMap()
-    return child("productos_catalogo").updateChildren(devoluciones)
+internal fun DatabaseReference.devolverPedidos(
+    pedidos: List<Pedido>,
+    movimiento: String = "DEV_${java.util.UUID.randomUUID()}"
+): com.google.android.gms.tasks.Task<Void> {
+    val cantidades = pedidos.filter { it.barcode.isNotBlank() }
+        .groupBy { it.barcode }.mapValues { (_, lineas) -> lineas.sumOf { it.cantidad.toLong() } }
+    if (cantidades.isEmpty()) return com.google.android.gms.tasks.Tasks.forResult(null)
+
+    val tarea = com.google.android.gms.tasks.TaskCompletionSource<Void>()
+    child("productos_catalogo").runTransaction(object : Transaction.Handler {
+        override fun doTransaction(catalogo: MutableData): Transaction.Result {
+            val ajustes = mutableMapOf<String, Long>()
+            for ((codigo, cantidad) in cantidades) {
+                val producto = catalogo.child(codigo)
+                if (producto.child("devoluciones").child(movimiento).value == true) continue
+                val actual = producto.child("stock_actual").getValue(Long::class.java)
+                    ?: producto.child("currentStock").getValue(Long::class.java) ?: return Transaction.success(catalogo)
+                if (cantidad <= 0 || actual !in 0L..Int.MAX_VALUE.toLong() ||
+                    actual + cantidad > Int.MAX_VALUE) return Transaction.success(catalogo)
+                ajustes[codigo] = actual + cantidad
+            }
+            ajustes.forEach { (codigo, saldo) ->
+                val producto = catalogo.child(codigo)
+                producto.child("stock_actual").value = saldo
+                producto.child("devoluciones").child(movimiento).value = true
+            }
+            return Transaction.success(catalogo)
+        }
+
+        override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+            val devuelto = error == null && committed && cantidades.keys.all {
+                snapshot?.child(it)?.child("devoluciones")?.child(movimiento)?.value == true
+            }
+            if (devuelto) tarea.setResult(null)
+            else tarea.setException(error?.toException() ?: IllegalStateException("No se pudo devolver stock a un producto existente."))
+        }
+    }, false)
+    return tarea.task
 }
 
 internal fun DatabaseReference.anularConsumo(
@@ -168,7 +244,7 @@ internal fun DatabaseReference.anularConsumo(
 
             override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
                 val confirmado = error == null && committed &&
-                    snapshot?.child("anulacion_pendiente")?.child(id)?.getValue(String::class.java) == movimiento
+                    snapshot?.child("anulacion_pendiente")?.child(id)?.getValue(String::class.java)?.isNotBlank() == true
                 if (!confirmado) {
                     alTerminar(false)
                     return
@@ -185,11 +261,12 @@ internal fun DatabaseReference.anularConsumo(
                     cambios["auditoria_registros/$id/fechaEliminacion"] =
                         java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
                 }
-                if (pedido.stockDescontado && pedido.barcode.isNotBlank()) {
-                    cambios["productos_catalogo/${pedido.barcode}/stock_actual"] =
-                        com.google.firebase.database.ServerValue.increment(pedido.cantidad.toLong())
+                val pedidosDevueltos = if (pedido.stockDescontado) listOf(pedido) else emptyList()
+                devolverPedidos(pedidosDevueltos, "ANUL_$id").addOnCompleteListener { devolucion ->
+                    if (devolucion.isSuccessful) {
+                        updateChildren(cambios).addOnCompleteListener { alTerminar(it.isSuccessful) }
+                    } else alTerminar(false)
                 }
-                updateChildren(cambios).addOnCompleteListener { alTerminar(it.isSuccessful) }
             }
         }, false)
     }.addOnFailureListener { alTerminar(false) }

@@ -2287,23 +2287,20 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this@MainActivity, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
                         }
                         val catalogo = database.child("productos_catalogo")
+                        val esperado = stockExistente.takeIf { !esNuevo && cambiarStock && incremento == null }
+                        val alGuardar: (Int?, Int?) -> Unit = { anterior, actual ->
+                            if (anterior == null || actual == null) {
+                                Toast.makeText(this@MainActivity, "No se pudo guardar. Vuelve a abrir el producto para verificar el código y el saldo actual.", Toast.LENGTH_LONG).show()
+                            } else registrarCambios(anterior, actual)
+                        }
                         if (codigoCambio) {
-                            val anterior = snap.child(codigoExistente!!)
-                            val stockReal = anterior.child("stock_actual").getValue(Int::class.java)
-                                ?: anterior.child("currentStock").getValue(Int::class.java) ?: stockExistente
-                            val nuevoStock = incremento?.let { stockReal + it } ?: if (cambiarStock) stock else stockReal
-                            val datos = anterior.children.associate { it.key.orEmpty() to it.value }.toMutableMap()
-                            datos.putAll(map)
-                            datos["stock_actual"] = nuevoStock
-                            catalogo.updateChildren(mapOf(codigoExistente to null, code to datos))
-                                .addOnSuccessListener { registrarCambios(stockReal, nuevoStock) }
-                                .addOnFailureListener { Toast.makeText(this@MainActivity, "No se pudo cambiar el código.", Toast.LENGTH_LONG).show() }
+                            catalogo.migrarCodigoProducto(
+                                codigoExistente!!, code, map, stock.takeIf { cambiarStock }, incremento, esperado, alGuardar
+                            )
                         } else {
-                            catalogo.child(code).guardarProductoConStock(map, stock.takeIf { cambiarStock }, incremento) { anterior, actual ->
-                                if (anterior == null || actual == null) {
-                                    Toast.makeText(this@MainActivity, "No se pudo guardar el producto.", Toast.LENGTH_LONG).show()
-                                } else registrarCambios(anterior, actual)
-                            }
+                            catalogo.child(code).guardarProductoConStock(
+                                map, stock.takeIf { cambiarStock }, incremento, esNuevo, esperado, alGuardar
+                            )
                         }
                     }.addOnFailureListener {
                         Toast.makeText(this@MainActivity, "Error al verificar duplicados: ${it.message}", Toast.LENGTH_SHORT).show()
@@ -2974,7 +2971,19 @@ class MainActivity : AppCompatActivity() {
                             "registros/$nuevoId" to pEntrada,
                             "auditoria_registros/$nuevoId" to pEntrada
                         ) + auditoriaSalidas(listOfNotNull(salida), this, nuevoId, "Consumo en ${sala.nombre}")
-                        database.updateChildren(cambios)
+                        database.updateChildren(cambios).addOnFailureListener {
+                            sala.pedidos.removeAll { it.idFirebase == nuevoId }
+                            val cobrados = if (salida != null) listOf(nuevoPedido) else emptyList()
+                            database.devolverPedidos(cobrados, "PEDIDO_$nuevoId").addOnCompleteListener { devuelto ->
+                                llListaPedidos.removeAllViews()
+                                sala.pedidos.forEach { dibujarCheckboxPedido(it) }
+                                refrescarTotalUI()
+                                Toast.makeText(this,
+                                    if (devuelto.isSuccessful) "No se guardó el consumo. Se revirtió el descuento."
+                                    else "No se guardó el consumo y la devolución quedó sin confirmar.",
+                                    Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                     etPedCantidad.text.clear()
                     etPedNombre.text.clear()

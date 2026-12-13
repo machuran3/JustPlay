@@ -280,7 +280,13 @@ class DeviceSecurityService(
         }
     }
 
-    private suspend fun verifyTerminalAuthorization() = withContext(Dispatchers.IO) {
+    suspend fun verifyInventoryPermission(allowed: (WorkerPermissions) -> Boolean): Boolean {
+        if (!verifyTerminalAuthorization()) return false
+        validateAuthGuard("/productos_catalogo")
+        return allowed(workerPermissionsFlow.value)
+    }
+
+    private suspend fun verifyTerminalAuthorization(): Boolean = withContext(Dispatchers.IO) {
         try {
             // 1. Obtener configuración global de config_pos
             val globalReq = Request.Builder()
@@ -293,7 +299,8 @@ class DeviceSecurityService(
             var permisosGlobales = WorkerPermissions()
 
             client.newCall(globalReq).execute().use { gResp ->
-                if (gResp.isSuccessful) {
+                if (!gResp.isSuccessful) return@withContext false
+                run {
                     val gBody = gResp.body?.string()?.trim()
                     if (gBody != null && gBody != "null") {
                         val mapType = object : TypeToken<Map<String, Any?>>() {}.type
@@ -319,7 +326,7 @@ class DeviceSecurityService(
 
             if (!posHabilitadoGlobal) {
                 _isDeviceRevokedFlow.value = true
-                return@withContext
+                return@withContext false
             }
 
             // 2. Verificar autorización de esta terminal individual
@@ -329,7 +336,8 @@ class DeviceSecurityService(
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
+                if (!response.isSuccessful) return@withContext false
+                run {
                     val body = response.body?.string()
                     if (body != null && body != "null") {
                         val mapType = object : TypeToken<Map<String, Any?>>() {}.type
@@ -372,15 +380,20 @@ class DeviceSecurityService(
                                 saveIdentity(identity)
                             }
                         }
+                        return@withContext accesoValido
                     } else {
                         _workerPermissionsFlow.value = permisosGlobales.copy(
                             crearProducto = false, editarProducto = false, eliminarProducto = false, ajustarStock = false
                         )
+                        return@withContext false
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 

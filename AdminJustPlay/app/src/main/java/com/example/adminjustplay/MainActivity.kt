@@ -4217,7 +4217,18 @@ class MainActivity : AppCompatActivity() {
                             "registros/$nuevoId" to pEntrada,
                             "auditoria_registros/$nuevoId" to pEntrada
                         ) + auditoriaSalidas(listOfNotNull(salida), this, nuevoId, "Consumo en ${sala.nombre}")
-                        database.updateChildren(cambios)
+                        database.updateChildren(cambios).addOnFailureListener {
+                            sala.pedidos.removeAll { it.idFirebase == nuevoId }
+                            val cobrados = if (salida != null) listOf(nuevoP) else emptyList()
+                            database.devolverPedidos(cobrados, "PEDIDO_$nuevoId").addOnCompleteListener { devuelto ->
+                                redibujarPedidos()
+                                refrescarTotalUI()
+                                Toast.makeText(this,
+                                    if (devuelto.isSuccessful) "No se guardó el consumo. Se revirtió el descuento."
+                                    else "No se guardó el consumo y la devolución quedó sin confirmar.",
+                                    Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
 

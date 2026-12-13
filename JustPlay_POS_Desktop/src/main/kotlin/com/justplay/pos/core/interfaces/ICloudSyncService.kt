@@ -13,9 +13,10 @@ interface ICloudSyncService {
     suspend fun isPosAuthorized(): Boolean
     suspend fun syncSale(sale: SaleTransaction): Boolean
     suspend fun fetchCatalogFromCloud(): List<Product>?
-    suspend fun pushProductToCloud(product: Product, includeStock: Boolean = true): Boolean
+    suspend fun pushProductToCloud(product: Product, includeStock: Boolean = true, expectedStock: Int? = null): Boolean
     suspend fun adjustStock(amounts: Map<String, Int>, movementId: String): Map<String, Int>?
     suspend fun adjustInventory(barcode: String, quantitySold: Int, movementId: String): Int?
+    suspend fun renameProductInCloud(original: Product, updated: Product, includeStock: Boolean): Boolean
     suspend fun deleteProductFromCloud(barcode: String): Boolean
     suspend fun fetchBasePrices(): Map<String, Double>
     suspend fun syncPendingOfflineSales(localStorage: ILocalStorage): Int

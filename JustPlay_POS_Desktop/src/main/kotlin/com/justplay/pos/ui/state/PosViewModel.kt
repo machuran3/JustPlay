@@ -191,7 +191,11 @@ class PosViewModel(
                             productCatalogService.syncPendingCatalogWithCloud()
                             loadRecentSales()
                         }
-                        _uiState.update { it.copy(syncStatus = SyncStatus.ONLINE_SYNCED) }
+                        val siguePendiente = localStorage.getUnsyncedSales().isNotEmpty() ||
+                            localStorage.getPendingCatalogSync().isNotEmpty()
+                        _uiState.update {
+                            it.copy(syncStatus = if (siguePendiente) SyncStatus.OFFLINE_SAVED else SyncStatus.ONLINE_SYNCED)
+                        }
                     } else {
                         _uiState.update { it.copy(syncStatus = SyncStatus.OFFLINE_SAVED) }
                     }
@@ -811,16 +815,11 @@ class PosViewModel(
             return
         }
 
-        val existingInRoom = if (currentRoom.estado == com.justplay.pos.core.models.RoomState.OCUPADA) {
-            currentRoom.pedidos.filter { it.nombre.equals(product.displayName, ignoreCase = true) || it.nombre.equals(product.name, ignoreCase = true) }.sumOf { it.cantidad }
-        } else {
-            _uiState.value.roomPendingOrders.filter { it.nombre.equals(product.displayName, ignoreCase = true) || it.nombre.equals(product.name, ignoreCase = true) }.sumOf { it.cantidad }
-        }
-
-        if (existingInRoom + quantity > product.currentStock) {
-            _uiState.update {
-                it.copy(roomActionMessage = "⚠️ Stock insuficiente de '${product.displayName}' (Stock: ${product.currentStock}, ya agregados: $existingInRoom).")
-            }
+        if (quantity <= 0) return
+        val pendiente = if (currentRoom.estado == com.justplay.pos.core.models.RoomState.OCUPADA) 0
+            else _uiState.value.roomPendingOrders.filter { it.barcode == product.barcode }.sumOf { it.cantidad }
+        if (quantity > product.currentStock - pendiente) {
+            _uiState.update { it.copy(roomActionMessage = "Stock insuficiente de ${product.displayName}.") }
             return
         }
 
@@ -933,10 +932,9 @@ class PosViewModel(
         val resIdToDelete = associatedReservationId ?: _uiState.value.prefillReservationForRoom?.idFirebase
 
         // CERRAR VENTANA INMEDIATAMENTE para respuesta instantánea de UI
+        val finalReceipt = receiptImageUrl ?: _uiState.value.roomQrComprobanteUrl
         closeRoomDetail()
         _uiState.update { it.copy(isRoomActionInProgress = true) }
-
-        val finalReceipt = receiptImageUrl ?: _uiState.value.roomQrComprobanteUrl
         scope.launch {
             try {
                 val ajustes = pedidos.filter { it.barcode.isNotBlank() }
@@ -1102,12 +1100,14 @@ class PosViewModel(
         _uiState.update {
             it.copy(
                 isProductManagerOpen = true,
+                catalogMutationError = null,
                 selectedProductForEdit = productForEdit
             )
         }
     }
 
     fun closeProductManager() {
+        if (_uiState.value.catalogMutationInProgress) return
         _uiState.update {
             it.copy(
                 isProductManagerOpen = false,
@@ -1116,28 +1116,40 @@ class PosViewModel(
         }
     }
 
-    fun saveProduct(product: Product, oldBarcode: String? = null) {
-        val perms = _uiState.value.workerPermissions
-        val original = _uiState.value.selectedProductForEdit
-        val isNew = original == null
-        if (isNew && !perms.crearProducto) return
-        if (!isNew && !perms.editarProducto && !perms.ajustarStock) return
-        scope.launch {
-            productCatalogService.saveOrUpdateProduct(
-                product,
-                oldBarcode,
-                includeStock = original == null || original.barcode != product.barcode ||
-                    (perms.ajustarStock && original.currentStock != product.currentStock)
-            )
-            closeProductManager()
+    fun saveProduct(product: Product) {
+        val state = _uiState.value
+        val original = state.selectedProductForEdit
+        val stockCambiado = original == null || original.currentStock != product.currentStock
+        ejecutarCambioCatalogo {
+            productCatalogService.guardarProducto(product, original, stockCambiado)
         }
     }
 
     fun deleteProduct(barcode: String) {
-        if (!_uiState.value.workerPermissions.eliminarProducto) return
+        ejecutarCambioCatalogo { productCatalogService.eliminarProducto(barcode) }
+    }
+
+    private fun ejecutarCambioCatalogo(accion: suspend () -> Boolean) {
+        if (_uiState.value.catalogMutationInProgress) return
+        _uiState.update { it.copy(catalogMutationInProgress = true, catalogMutationError = null) }
         scope.launch {
-            productCatalogService.deleteProduct(barcode)
-            closeProductManager()
+            try {
+                val ok = accion()
+                _uiState.update {
+                    it.copy(
+                        isProductManagerOpen = !ok,
+                        selectedProductForEdit = it.selectedProductForEdit.takeUnless { ok },
+                        catalogMutationError = if (ok) null else
+                            "Verifica el permiso de Admin y la conexión. Si cambió el stock, reabre el producto antes de guardar."
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(catalogMutationError = e.message ?: "No se pudo confirmar el cambio.") }
+            } finally {
+                _uiState.update { it.copy(catalogMutationInProgress = false) }
+            }
         }
     }
 
@@ -1161,7 +1173,7 @@ class PosViewModel(
     fun triggerCloudSync() {
         scope.launch {
             cloudSyncService.syncPendingOfflineSales(localStorage)
-            productCatalogService.syncWithCloud()
+            productCatalogService.syncPendingCatalogWithCloud()
             roomManagementService.refreshRooms()
             loadRecentSales()
         }

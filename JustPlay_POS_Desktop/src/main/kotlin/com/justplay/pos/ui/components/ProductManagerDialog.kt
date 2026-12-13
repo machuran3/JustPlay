@@ -26,7 +26,9 @@ fun ProductManagerDialog(
     prefillBarcode: String = "",
     existingProducts: List<Product> = emptyList(),
     workerPermissions: com.justplay.pos.ui.state.WorkerPermissions = com.justplay.pos.ui.state.WorkerPermissions(),
-    onSaveProduct: (Product, String?) -> Unit,
+    isSaving: Boolean,
+    saveError: String?,
+    onSaveProduct: (Product) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -83,7 +85,6 @@ fun ProductManagerDialog(
     }
     val isGramajeValid = effectiveGramaje.isNotBlank()
 
-    var isSaving by remember { mutableStateOf(false) }
     var category by remember { mutableStateOf(initialProduct?.category ?: "Snacks") }
     var price by remember { mutableStateOf(initialProduct?.unitPrice?.toString() ?: "10.0") }
     var costPrice by remember { mutableStateOf(initialProduct?.costPrice?.toString() ?: "5.0") }
@@ -136,7 +137,6 @@ fun ProductManagerDialog(
 
     val performSave: () -> Unit = {
         if (canSave && !isSaving && parsedPrice > parsedCost) {
-            isSaving = true
             onSaveProduct(
                 Product(
                     barcode = cleanBarcode,
@@ -148,14 +148,13 @@ fun ProductManagerDialog(
                     currentStock = calculatedStock,
                     minStockAlert = minStock.toIntOrNull() ?: 5,
                     unitOfMeasure = if (selectedUnit == "Otro") customUnitText.ifBlank { "Unidad" } else selectedUnit
-                ),
-                initialProduct?.barcode
+                )
             )
         }
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -559,6 +558,9 @@ fun ProductManagerDialog(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 // Botones Guardar / Eliminar
+                if (!saveError.isNullOrBlank()) {
+                    Text(saveError, color = AlertRed, fontSize = 12.sp)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -567,6 +569,7 @@ fun ProductManagerDialog(
                     if (canDelete) {
                         Button(
                             onClick = { onDeleteProduct(initialProduct!!.barcode) },
+                            enabled = !isSaving,
                             colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
                             shape = RoundedCornerShape(8.dp)
                         ) {

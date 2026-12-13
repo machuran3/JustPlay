@@ -187,10 +187,12 @@ class SqliteLocalStorage(
         list
     }
 
-    override suspend fun cacheProducts(products: List<Product>): Unit = withContext(Dispatchers.IO) {
+    override suspend fun cacheProducts(products: List<Product>, replace: Boolean): Unit = withContext(Dispatchers.IO) {
         createTablesIfNotExist()
         getConnection().use { conn ->
             conn.autoCommit = false
+            if (replace) conn.createStatement().use { it.executeUpdate("DELETE FROM products_cache") }
+
             val sql = """
                 INSERT OR REPLACE INTO products_cache (
                     barcode, name, gramaje, category, unit_price, cost_price,

@@ -605,15 +605,17 @@ class FirebaseRoomRepository(
 
     override suspend fun addOrderToRoom(roomId: Int, order: RoomOrder, shouldRegisterInVentas: Boolean): Boolean = withContext(Dispatchers.IO) {
         try {
-            val currentRooms = fetchRooms()
-            val existing = currentRooms.find { it.id == roomId } ?: return@withContext false
-
-            val updatedOrders = existing.pedidos.toMutableList()
-            updatedOrders.add(order)
-
-            val updatedRoom = existing.copy(pedidos = updatedOrders)
-            val ok = updateRoom(updatedRoom)
-            if (ok) {
+            securityService?.validateAuthGuard("/salas")
+            if (order.idFirebase.isBlank() || order.cantidad <= 0) return@withContext false
+            val sala = modificarPedidos(roomId) { pedidos ->
+                if (pedidos.any { idPedido(it) == order.idFirebase }) pedidos
+                else pedidos + gson.toJsonTree(order)
+            } ?: return@withContext false
+            val nombreSala = sala.get("nombre")?.asString ?: "Sala $roomId"
+            val cliente = sala.get("cliente")?.takeUnless { it.isJsonNull }?.asString ?: "Cliente"
+            val celular = sala.get("celular")?.takeUnless { it.isJsonNull }?.asString
+            val metodoPago = sala.get("metodoPago")?.asString ?: "Efectivo"
+            try {
                 if (shouldRegisterInVentas) {
                     // Registrar el consumo/producto agregado APARTE en /registros (solo si no viene de una venta ya cobrada)
                     val fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
@@ -621,34 +623,33 @@ class FirebaseRoomRepository(
                     val regPayload = mapOf(
                         "idFirebase" to regId,
                         "tipo" to "Consumo",
-                        "nombreElemento" to "Consumo ${existing.nombre}",
-                        "cliente" to (existing.cliente ?: "Cliente"),
-                        "celular" to existing.celular,
+                        "nombreElemento" to "Consumo $nombreSala",
+                        "cliente" to cliente,
+                        "celular" to celular,
                         "fechaHora" to fechaHora,
                         "pedidos" to "${order.cantidad}x ${order.nombre} (${order.subtotal} Bs)",
                         "totalCobrado" to order.subtotal,
-                        "metodoPago" to existing.metodoPago,
+                        "metodoPago" to metodoPago,
                         "creadoPor" to (securityService?.auditActor() ?: "POS Desktop"),
                         "dispositivo" to securityService?.identity?.deviceId,
                         "eliminado" to false
                     )
-                    val jsonReg = gson.toJson(regPayload).toRequestBody(jsonMediaType)
-                    val regRequest = Request.Builder()
-                        .url("$baseUrl/registros/$regId.json")
-                        .put(jsonReg)
-                        .build()
-                    client.newCall(regRequest).execute().close()
-
-                    val regAuditRequest = Request.Builder()
-                        .url("$baseUrl/auditoria_registros/$regId.json")
-                        .put(jsonReg)
-                        .build()
-                    client.newCall(regAuditRequest).execute().close()
+                    val registros = mapOf(
+                        "registros/$regId" to regPayload,
+                        "auditoria_registros/$regId" to regPayload
+                    )
+                    val patch = Request.Builder().url("$baseUrl/.json")
+                        .patch(gson.toJson(registros).toRequestBody(jsonMediaType)).build()
+                    client.newCall(patch).execute().use {
+                        if (!it.isSuccessful) System.err.println("No se pudo publicar el registro del consumo $regId.")
+                    }
                 }
-
-                fetchRooms()
+            } catch (error: java.io.IOException) {
+                // The order is already in the room. Do not trigger a stock refund.
+                System.err.println("No se pudo publicar el registro del consumo ${order.idFirebase}: ${error.message}")
             }
-            ok
+            fetchRooms()
+            true
         } catch (e: Exception) {
             e.printStackTrace()
             false
@@ -657,39 +658,61 @@ class FirebaseRoomRepository(
 
     override suspend fun removeOrderFromRoom(roomId: Int, orderId: String): Boolean = withContext(Dispatchers.IO) {
         if (orderId.isBlank()) return@withContext false
-        val url = "$baseUrl/salas/$roomId/pedidos.json"
         try {
-            repeat(6) {
-                val request = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
-                val (etag, lista) = client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@withContext false
-                    val token = response.header("ETag") ?: return@withContext false
-                    val nodo = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
-                        ?: return@withContext false
-                    val pedidos = when {
-                        nodo.isJsonArray -> nodo.asJsonArray.toList()
-                        nodo.isJsonObject -> nodo.asJsonObject.entrySet().map { it.value }
-                        else -> return@withContext false
-                    }
-                    token to pedidos
-                }
-                val restante = lista.filterNot { it.isJsonObject && it.asJsonObject.get("idFirebase")?.asString == orderId }
-                if (restante.size == lista.size) return@withContext false
-                val put = Request.Builder().url(url).header("if-match", etag)
-                    .put(gson.toJson(restante).toRequestBody(jsonMediaType)).build()
-                val code = client.newCall(put).execute().use { it.code }
-                if (code in 200..299) {
-                    marcarConsumoAnulado(orderId)
-                    fetchRooms()
-                    return@withContext true
-                }
-                if (code != 412) return@withContext false
+            securityService?.validateAuthGuard("/salas")
+            modificarPedidos(roomId) { pedidos ->
+                pedidos.filterNot { idPedido(it) == orderId }.takeIf { it.size != pedidos.size }
+            } ?: return@withContext false
+            try {
+                marcarConsumoAnulado(orderId)
+            } catch (error: java.io.IOException) {
+                System.err.println("No se pudo marcar el consumo $orderId como anulado: ${error.message}")
             }
-            false
+            fetchRooms()
+            true
         } catch (e: Exception) {
             e.printStackTrace()
             false
         }
+    }
+
+    private fun idPedido(pedido: com.google.gson.JsonElement): String? =
+        pedido.takeIf { it.isJsonObject }?.asJsonObject?.get("idFirebase")
+            ?.takeIf { it.isJsonPrimitive }?.asString
+
+    private fun modificarPedidos(
+        roomId: Int,
+        editar: (List<com.google.gson.JsonElement>) -> List<com.google.gson.JsonElement>?
+    ): com.google.gson.JsonObject? {
+        val url = "$baseUrl/salas/$roomId.json"
+        repeat(6) {
+            val get = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+            val (etag, sala) = client.newCall(get).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val revision = response.header("ETag") ?: return null
+                val node = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                    ?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+                revision to node
+            }
+            if (sala.get("estado")?.asString != "OCUPADA") return null
+            val nodo = sala.get("pedidos")
+            val pedidos = when {
+                nodo == null || nodo.isJsonNull -> emptyList()
+                nodo.isJsonArray -> nodo.asJsonArray.filterNot { it.isJsonNull }
+                nodo.isJsonObject -> nodo.asJsonObject.entrySet().map { it.value }
+                else -> return null
+            }
+            val actualizados = editar(pedidos) ?: return null
+            if (actualizados == pedidos) return sala
+
+            sala.add("pedidos", gson.toJsonTree(actualizados))
+            val put = Request.Builder().url(url).header("if-match", etag)
+                .put(gson.toJson(sala).toRequestBody(jsonMediaType)).build()
+            val status = client.newCall(put).execute().use { it.code }
+            if (status in 200..299) return sala
+            if (status != 412) return null
+        }
+        return null
     }
 
     private fun marcarConsumoAnulado(orderId: String) {

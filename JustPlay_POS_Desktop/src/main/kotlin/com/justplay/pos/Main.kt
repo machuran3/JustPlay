@@ -161,7 +161,7 @@ fun main() = application {
                             state = state,
                             onSyncClick = { viewModel.triggerCloudSync() },
                             onHistoryClick = { focusManager.clearFocus(); viewModel.openHistoryDialog() },
-                            onNewProductClick = { focusManager.clearFocus(); conOperador { viewModel.openProductManager(null) } },
+                            onNewProductClick = { focusManager.clearFocus(); viewModel.openProductManager(null) },
                             onExportMasterClick = { viewModel.exportMasterReport() },
                             onDismissExportNotification = { viewModel.dismissMasterExportNotification() },
                             onCheckUpdatesClick = { viewModel.checkForUpdates(silent = false) },
@@ -307,7 +307,7 @@ fun main() = application {
                                         onSearchChange = { viewModel.onSearchQueryChanged(it) },
                                         onCategorySelect = { viewModel.onCategorySelected(it) },
                                         onProductClick = { viewModel.onProductCardClicked(it) },
-                                        onProductEditClick = { producto -> focusManager.clearFocus(); conOperador { viewModel.openProductManager(producto) } }
+                                        onProductEditClick = { producto -> focusManager.clearFocus(); viewModel.openProductManager(producto) }
                                     )
                                 }
 

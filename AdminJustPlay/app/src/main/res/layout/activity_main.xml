@@ -560,53 +560,41 @@
                         android:id="@+id/accionesAuditoriaProductos"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical">
-                        <LinearLayout
-                            android:layout_width="match_parent"
+                        android:layout_marginBottom="6dp"
+                        android:orientation="horizontal">
+                        <Button
+                            android:id="@+id/btnAuditRegistrarEntrada"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:orientation="horizontal">
-                            <Button
-                                android:id="@+id/btnAuditRegistrarEntrada"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="3dp"
-                                android:layout_weight="1"
-                                android:text="Registrar entrada"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#DEFF9A" />
-                            <Button
-                                android:id="@+id/btnAuditRegistrarVenta"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="3dp"
-                                android:layout_weight="1"
-                                android:text="Registrar venta"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#DEFF9A" />
-                        </LinearLayout>
-                        <LinearLayout
-                            android:layout_width="match_parent"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="Nueva entrada"
+                            android:textSize="12sp"
+                            android:backgroundTint="#24283B"
+                            android:textColor="#DEFF9A" />
+                        <Button
+                            android:id="@+id/btnAuditRegistrarVenta"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:orientation="horizontal">
-                            <Button
-                                android:id="@+id/btnAuditFiltrosProductos"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="3dp"
-                                android:layout_weight="1"
-                                android:text="Filtros"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#DEFF9A" />
-                            <Button
-                                android:id="@+id/btnAuditAlertas"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginHorizontal="3dp"
-                                android:layout_weight="1"
-                                android:text="Alertas 5 → 4"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#DEFF9A" />
-                        </LinearLayout>
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="Nueva venta"
+                            android:textSize="12sp"
+                            android:backgroundTint="#24283B"
+                            android:textColor="#DEFF9A" />
+                        <Button
+                            android:id="@+id/btnAuditFiltrosProductos"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="3dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="4dp"
+                            android:text="Filtros"
+                            android:textSize="12sp"
+                            android:backgroundTint="#24283B"
+                            android:textColor="#DEFF9A" />
                     </LinearLayout>
 
                     <!-- BUSCADOR -->
@@ -710,78 +698,16 @@
                             android:gravity="center_vertical"/>
                     </HorizontalScrollView>
 
-                    <!-- CHIPS / BOTONES DE TIPO DE ACCIÓN -->
                     <HorizontalScrollView
-                        android:id="@+id/tiposAuditoriaSalas"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:scrollbars="none"
                         android:layout_marginBottom="8dp">
                         <LinearLayout
+                            android:id="@+id/llAuditTipos"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
-                            android:gravity="center_vertical">
-
-                            <Button
-                                android:id="@+id/btnAuditTipoTodos"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:text="📋 Todas"
-                                android:textSize="11sp"
-                                android:backgroundTint="#DEFF9A"
-                                android:textColor="#000000"
-                                android:textStyle="bold"
-                                android:paddingHorizontal="10dp"/>
-
-                            <Button
-                                android:id="@+id/btnAuditTipoVentas"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:text="🛒 Ventas"
-                                android:textSize="11sp"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#FFFFFF"
-                                android:textStyle="bold"
-                                android:layout_marginStart="6dp"
-                                android:paddingHorizontal="10dp"/>
-
-                            <Button
-                                android:id="@+id/btnAuditTipoSalas"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:text="💲 Precios Asignados"
-                                android:textSize="11sp"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#FFD54F"
-                                android:textStyle="bold"
-                                android:layout_marginStart="6dp"
-                                android:paddingHorizontal="10dp"/>
-
-                            <Button
-                                android:id="@+id/btnAuditTipoModif"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:text="📦 Stock / Edición"
-                                android:textSize="11sp"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#FFFFFF"
-                                android:textStyle="bold"
-                                android:layout_marginStart="6dp"
-                                android:paddingHorizontal="10dp"/>
-
-                            <Button
-                                android:id="@+id/btnAuditTipoBorrados"
-                                android:layout_width="wrap_content"
-                                android:layout_height="34dp"
-                                android:text="🗑️ Eliminaciones"
-                                android:textSize="11sp"
-                                android:backgroundTint="#24283B"
-                                android:textColor="#FF5252"
-                                android:textStyle="bold"
-                                android:layout_marginStart="6dp"
-                                android:paddingHorizontal="10dp"/>
-                        </LinearLayout>
+                            android:gravity="center_vertical" />
                     </HorizontalScrollView>
 
                     <!-- RECYCLERVIEW Y MENSAJE VACIO -->

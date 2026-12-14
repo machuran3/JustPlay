@@ -145,7 +145,6 @@ internal fun auditoriaSalidas(
         ) + buildMap<String, Any> {
             salida.importe?.takeIf { it.isFinite() }?.let { put("importe", it) }
             salida.precioUnitario?.takeIf { it.isFinite() }?.let { put("precio_unitario", it) }
-            if (salida.anterior == 5L && salida.actual == 4L) put("alerta_umbral", "STOCK_5_A_4")
         }
     }
 }

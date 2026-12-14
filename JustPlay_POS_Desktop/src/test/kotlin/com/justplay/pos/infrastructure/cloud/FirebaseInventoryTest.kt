@@ -152,7 +152,7 @@ class FirebaseInventoryTest {
             assertEquals(5.0, movimientoAuditado.get()["precio_unitario"].asDouble)
             assertEquals(5.0, movimientoAuditado.get()["importe"].asDouble)
             assertEquals(venta.dateTime, movimientoAuditado.get()["fecha_venta"].asString)
-            assertEquals("STOCK_5_A_4", movimientoAuditado.get()["alerta_umbral"].asString)
+            assertNull(movimientoAuditado.get()["alerta_umbral"])
             assertEquals(2, publications.get())
             assertEquals(4, JsonParser.parseString(product.get()).asJsonObject["stock_actual"].asInt)
         } finally {

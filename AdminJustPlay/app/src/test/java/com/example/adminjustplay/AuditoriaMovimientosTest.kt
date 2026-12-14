@@ -42,18 +42,24 @@ class AuditoriaMovimientosTest {
     )
 
     @Test
-    fun alertaSoloCuandoUnaVentaDejaElStockExactamenteEnCuatro() {
-        assertTrue(venta.esAlertaStock)
-        assertFalse(venta.copy(accion = "AJUSTE_STOCK").esAlertaStock)
-        assertFalse(venta.copy(accion = "ENTRADA").esAlertaStock)
-        assertFalse(venta.copy(stockAnterior = 6).esAlertaStock)
-        assertFalse(venta.copy(stockActual = 3).esAlertaStock)
-        assertFalse(venta.copy(stockAnterior = null).esAlertaStock)
+    fun unaVentaDeCincoACuatroSeMuestraComoCualquierOtraVenta() {
+        val filtro = FiltrosMovimientos(tipo = "VENTAS")
+        assertTrue(filtro.incluye(venta))
+        assertTrue(filtro.incluye(venta.copy(stockAnterior = 9, stockActual = 8)))
+        assertEquals(-1L, venta.variacionStock)
+        assertEquals(2L, venta.copy(accion = "ENTRADA", stockAnterior = 0, stockActual = 2).variacionStock)
+    }
+
+    @Test
+    fun sePuedeBuscarUnaEdicionPorLaTerminalQueLaRegistro() {
+        val evento = AuditoriaEvento(accion = "EDICION", dispositivo = "Caja norte", terminalId = "POS-PC-NORTE")
+        assertTrue(FiltrosMovimientos(responsable = "caja norte", tipo = "EDICIONES").incluye(evento))
+        assertTrue(FiltrosMovimientos(responsable = "POS-PC-NORTE", tipo = "EDICIONES").incluye(evento))
     }
 
     @Test
     fun losFiltrosCombinanCodigoResponsableTipoYFecha() {
-        val filtros = FiltrosMovimientos("123", "id-maria", "UMBRAL", 200, 300)
+        val filtros = FiltrosMovimientos("123", "id-maria", "VENTAS", 200, 300)
         assertTrue(filtros.incluye(venta))
         assertFalse(filtros.incluye(venta.copy(usuarioId = "otra-emp")))
         assertFalse(filtros.incluye(venta.copy(codigoProducto = "321")))

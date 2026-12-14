@@ -11,6 +11,16 @@ internal fun formatoAuditoria(patron: String) = SimpleDateFormat(patron, Locale.
 }
 
 internal val camposCodigoProducto = setOf("codigo_barras", "codigo_empresa")
+internal val tiposAuditoriaProductos = linkedMapOf(
+    "TODAS" to "Todos los movimientos",
+    "VENTAS" to "Ventas",
+    "ENTRADAS" to "Entradas",
+    "ALTAS" to "Altas",
+    "EDICIONES" to "Ediciones",
+    "CODIGOS" to "Códigos",
+    "AJUSTES" to "Ajustes y devoluciones",
+    "ANULACIONES" to "Bajas y anulaciones"
+)
 private val camposAuditables = linkedMapOf(
     "codigo_barras" to "Código de barras",
     "codigo_empresa" to "Código de empresa",
@@ -40,11 +50,12 @@ internal fun cambiosProducto(anterior: Map<String, Any?>, actual: Map<String, An
     }
 }
 
+internal val AuditoriaEvento.variacionStock: Long?
+    get() = stockAnterior?.let { anterior -> stockActual?.minus(anterior) }
+
 internal val AuditoriaEvento.esEntrada: Boolean get() = accion == "ENTRADA" || accion == "RESTOCK"
 internal val AuditoriaEvento.esSalidaVenta: Boolean
     get() = accion == "VENTA_DESCUENTO" || accion == "DESCUENTO_STOCK" || accion == "VENTA"
-internal val AuditoriaEvento.esAlertaStock: Boolean
-    get() = esSalidaVenta && stockAnterior == 5L && stockActual == 4L
 internal val AuditoriaEvento.esCambioCodigo: Boolean
     get() = accion == "MIGRACION_CODIGO" || camposModificados.any { it in camposCodigoProducto }
 internal val AuditoriaEvento.esEdicionProducto: Boolean
@@ -64,7 +75,9 @@ internal data class FiltrosMovimientos(
             !evento.elemento.contains(producto, ignoreCase = true)) return false
         if (responsable.isNotBlank() &&
             !evento.usuarioNombre.contains(responsable, ignoreCase = true) &&
-            !evento.usuarioId.equals(responsable, ignoreCase = true)) return false
+            !evento.usuarioId.equals(responsable, ignoreCase = true) &&
+            !evento.dispositivo.contains(responsable, ignoreCase = true) &&
+            !evento.terminalId.contains(responsable, ignoreCase = true)) return false
         if (desde != null && evento.timestamp < desde) return false
         if (hastaExclusivo != null && evento.timestamp >= hastaExclusivo) return false
         if ((desde != null || hastaExclusivo != null) && evento.timestamp <= 0L) return false
@@ -72,7 +85,6 @@ internal data class FiltrosMovimientos(
             "ENTRADAS" -> evento.esEntrada
             "ALTAS" -> evento.accion == "CREACION"
             "VENTAS" -> evento.esSalidaVenta || evento.accion == "REGISTRO_VENTA" && evento.tipo == TipoAuditoriaEvento.VENTA
-            "UMBRAL" -> evento.esAlertaStock
             "EDICIONES" -> evento.esEdicionProducto
             "CODIGOS" -> evento.esCambioCodigo
             "AJUSTES" -> evento.accion in setOf("AJUSTE_STOCK", "DEVOLUCION_STOCK") ||
@@ -133,12 +145,12 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
             .ifBlank { "Sin valor" }
         "${camposAuditables.getValue(campo)}  ${valor("anterior")} → ${valor("nuevo")}"
     }
-    val evento = AuditoriaEvento(
+    return AuditoriaEvento(
         id = id,
         tipo = tipo,
         categoria = categoria,
         tituloBadge = titulo,
-        usuarioNombre = texto("usuario_nombre").ifBlank { "Sin autor registrado" },
+        usuarioNombre = texto("usuario_nombre").takeUnless { it == "Sin operador registrado" }.orEmpty(),
         usuarioRol = texto("usuario_rol"),
         dispositivo = texto("dispositivo_modelo"),
         fechaHora = fecha.ifBlank {
@@ -153,8 +165,9 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
         detalles = (listOf(detalles) + detalleCampos).filter { it.isNotBlank() }.joinToString("\n"),
         codigoProducto = codigo,
         usuarioId = texto("usuario_id"),
+        terminalId = texto("terminal_id"),
+        esProducto = true,
         codigosRelacionados = codigos.filter { it.isNotBlank() },
         camposModificados = campos
     )
-    return if (evento.esAlertaStock) evento.copy(tituloBadge = "Alerta de stock · Venta 5 → 4") else evento
 }

@@ -4,11 +4,9 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.content.Context
 import android.text.InputType
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.Toast
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.DataSnapshot
@@ -133,15 +131,7 @@ internal fun mostrarFormularioEntrada(
 internal fun mostrarFormularioFiltros(context: Context, actual: FiltrosMovimientos, aplicar: (FiltrosMovimientos) -> Unit) {
     val campos = camposInventario(context)
     val producto = campos.campo("Producto o código").apply { setText(actual.producto) }
-    val responsable = campos.campo("Responsable o ID").apply { setText(actual.responsable) }
-    val tipos = listOf("TODAS", "VENTAS", "ENTRADAS", "ALTAS", "EDICIONES", "CODIGOS", "AJUSTES", "ANULACIONES", "UMBRAL")
-    val tipo = Spinner(context).apply {
-        adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-            listOf("Todos los movimientos", "Ventas de productos", "Entradas de mercancía", "Productos creados",
-                "Ediciones de productos", "Cambios de código", "Ajustes y devoluciones", "Bajas y anulaciones", "Alertas 5 → 4"))
-        setSelection(tipos.indexOf(actual.tipo).coerceAtLeast(0))
-        campos.addView(this)
-    }
+    val responsable = campos.campo("Responsable, terminal o ID").apply { setText(actual.responsable) }
     val zona = TimeZone.getTimeZone("America/La_Paz")
     val formato = formatoAuditoria("dd/MM/yyyy")
     var desde = actual.desde
@@ -189,7 +179,7 @@ internal fun mostrarFormularioFiltros(context: Context, actual: FiltrosMovimient
             return@setOnClickListener
         }
         aplicar(FiltrosMovimientos(producto.text.toString().trim(), responsable.text.toString().trim(),
-            tipos[tipo.selectedItemPosition], desde, finExclusivo))
+            actual.tipo, desde, finExclusivo))
         dialogo.dismiss()
     }
 }

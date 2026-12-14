@@ -18,6 +18,7 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ManualInventoryPermissionTest {
@@ -96,6 +97,11 @@ class ManualInventoryPermissionTest {
             assertEquals("Agua", JsonParser.parseString(producto.get()).asJsonObject["nombre"].asString)
 
             puedeEditar.set(true)
+            assertTrue(servicio.pushProductToCloud(cambio.copy(name = "Edición por terminal"), includeStock = false))
+            val desdeTerminal = auditado.get()
+            assertEquals("EDICION", desdeTerminal["tipo_operacion"].asString)
+            assertEquals(seguridad.identity.deviceId, desdeTerminal["terminal_id"].asString)
+            assertNull(desdeTerminal["usuario_nombre"])
             seguridad.seleccionarOperador("1234abcd")
             assertTrue(seguridad.permisosInventarioActuales()?.editarProducto == true)
             assertFalse(seguridad.isDeviceRevokedFlow.value)
@@ -107,7 +113,7 @@ class ManualInventoryPermissionTest {
             assertEquals("María", evento["usuario_nombre"].asString)
             assertEquals("1234abcd", evento["usuario_id"].asString)
             assertEquals("AB-001", evento["cambios"].asJsonObject["codigo_empresa"].asJsonObject["nuevo"].asString)
-            assertEquals("Agua", evento["cambios"].asJsonObject["nombre"].asJsonObject["anterior"].asString)
+            assertEquals("Edición por terminal", evento["cambios"].asJsonObject["nombre"].asJsonObject["anterior"].asString)
             assertEquals(12, evento["stock_anterior"].asInt)
             assertEquals(12, evento["stock_nuevo"].asInt)
             assertEquals(12, saldo())

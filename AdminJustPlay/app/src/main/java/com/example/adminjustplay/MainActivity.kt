@@ -58,7 +58,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.navigation.NavigationView
-import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -135,8 +134,6 @@ class MainActivity : AppCompatActivity() {
     private var entradasLocales = emptyMap<String, AuditoriaEvento>()
     private var movimientosPublicados = emptyList<AuditoriaEvento>()
     private val entradasEnPublicacion = mutableSetOf<String>()
-    private val alertasMostradas = mutableSetOf<String>()
-    private var auditoriaProductosCargada = false
     private var filtrosMovimientos = FiltrosMovimientos()
     private var jobMovimientosPublicados: Job? = null
     private lateinit var auditoriaAdapter: AuditoriaAdapter
@@ -610,37 +607,7 @@ class MainActivity : AppCompatActivity() {
                 mostrarDialogoVentaDirecta(soloCatalogo = true)
             }
             findViewById<Button>(R.id.btnAuditFiltrosProductos).setOnClickListener { mostrarFiltrosMovimientos() }
-            findViewById<Button>(R.id.btnAuditAlertas).setOnClickListener {
-                mostrarAlertasInventario(filtrosMovimientos.tipo != "UMBRAL")
-            }
             cambiarModoAuditoria("PRODUCTO")
-
-            findViewById<Button>(R.id.btnAuditTipoTodos)?.setOnClickListener {
-                auditFiltroTipo = "TODAS"
-                actualizarEstilosBotonesTipoAuditoria()
-                aplicarFiltrosAuditoria()
-            }
-            findViewById<Button>(R.id.btnAuditTipoVentas)?.setOnClickListener {
-                auditFiltroTipo = "PRECIOS"
-                actualizarEstilosBotonesTipoAuditoria()
-                aplicarFiltrosAuditoria()
-            }
-            findViewById<Button>(R.id.btnAuditTipoSalas)?.setOnClickListener {
-                auditFiltroTipo = "SALAS"
-                actualizarEstilosBotonesTipoAuditoria()
-                aplicarFiltrosAuditoria()
-            }
-            findViewById<Button>(R.id.btnAuditTipoModif)?.setOnClickListener {
-                auditFiltroTipo = "HORARIOS"
-                actualizarEstilosBotonesTipoAuditoria()
-                aplicarFiltrosAuditoria()
-            }
-            findViewById<Button>(R.id.btnAuditTipoBorrados)?.setOnClickListener {
-                auditFiltroTipo = "BORRADOS"
-                actualizarEstilosBotonesTipoAuditoria()
-                aplicarFiltrosAuditoria()
-            }
-
 
             findViewById<Button>(R.id.btnFiltroFecha).setOnClickListener { seleccionarFechaRegistro(false) }
             findViewById<Button>(R.id.btnFiltroFechaHasta).setOnClickListener { seleccionarFechaRegistro(true) }
@@ -3538,18 +3505,6 @@ class MainActivity : AppCompatActivity() {
                         snapshot.children.mapNotNull(::leerMovimiento)
                     }
                     movimientosPublicados = eventos
-                    val nuevas = eventos.filter { it.esAlertaStock && alertasMostradas.add(it.id) }
-                    if (auditoriaProductosCargada && nuevas.isNotEmpty()) {
-                        val ultima = nuevas.maxByOrNull { it.timestamp } ?: return@launch
-                        val adicionales = if (nuevas.size > 1) " · ${nuevas.size - 1} más" else ""
-                        val aviso = "${ultima.elemento} · 5 → 4 · ${ultima.usuarioNombre} · ${ultima.fechaHora}$adicionales"
-                        Snackbar.make(drawerLayout, aviso, Snackbar.LENGTH_LONG)
-                            .setAction("Ver") {
-                                navegarAPantalla("Auditoría de productos")
-                                mostrarAlertasInventario(true)
-                            }.show()
-                    }
-                    auditoriaProductosCargada = true
                     actualizarMovimientosInventario()
                 }
             }
@@ -3589,18 +3544,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun actualizarControlesMovimientos() {
-        val alertas = movimientosPublicados.count { it.esAlertaStock }
-        findViewById<Button>(R.id.btnAuditAlertas).text =
-            if (filtrosMovimientos.tipo == "UMBRAL") "Todos los movimientos" else "Alertas 5 → 4 ($alertas)"
+        val filtrosAvanzados = filtrosMovimientos.copy(tipo = "TODAS")
         findViewById<Button>(R.id.btnAuditFiltrosProductos).text =
-            if (filtrosMovimientos == FiltrosMovimientos()) "Filtros" else "Filtros activos"
-    }
-
-    private fun mostrarAlertasInventario(soloAlertas: Boolean) {
-        filtrosMovimientos = FiltrosMovimientos(tipo = if (soloAlertas) "UMBRAL" else "TODAS")
-        findViewById<EditText>(R.id.etBuscarAuditoria).text.clear()
-        actualizarControlesMovimientos()
-        aplicarFiltrosAuditoria()
+            if (filtrosAvanzados == FiltrosMovimientos()) "Filtros" else "Filtros activos"
     }
 
     private fun mostrarDialogoEntrada(producto: ProductoItem) {
@@ -3617,6 +3563,7 @@ class MainActivity : AppCompatActivity() {
         mostrarFormularioFiltros(this, filtrosMovimientos) { nuevos ->
             filtrosMovimientos = nuevos
             actualizarControlesMovimientos()
+            actualizarBotonesTipoAuditoria()
             aplicarFiltrosAuditoria()
         }
     }
@@ -3632,7 +3579,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.accionesAuditoriaProductos).visibility = if (esActividades) View.GONE else View.VISIBLE
         findViewById<View>(R.id.filtrosFechaAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
         findViewById<View>(R.id.filtrosHoraAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.tiposAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
 
         findViewById<TextView>(R.id.tvAuditoriaTitulo)?.text =
             if (esActividades) "Auditoría de salas" else "Auditoría de productos"
@@ -3640,15 +3586,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.hsvAuditSeccionesActividades)?.visibility =
             if (esActividades) View.VISIBLE else View.GONE
 
-        findViewById<Button>(R.id.btnAuditTipoVentas)?.text = "Tarifas"
-        findViewById<Button>(R.id.btnAuditTipoSalas)?.text = "Asignaciones y cierres"
-        findViewById<Button>(R.id.btnAuditTipoModif)?.text = "Horarios"
-        findViewById<Button>(R.id.btnAuditTipoBorrados)?.text = "Anulaciones"
 
-        if (esActividades) {
-            actualizarFiltrosSeccionAuditoria()
-        }
-        actualizarEstilosBotonesTipoAuditoria()
+        findViewById<EditText>(R.id.etBuscarAuditoria).hint =
+            if (esActividades) "Buscar sala, responsable o acción" else "Buscar producto, responsable o terminal"
+
+        if (esActividades) actualizarFiltrosSeccionAuditoria()
+        actualizarControlesMovimientos()
+        actualizarBotonesTipoAuditoria()
         aplicarFiltrosAuditoria()
     }
 
@@ -3791,6 +3735,7 @@ class MainActivity : AppCompatActivity() {
                             id = reg.idFirebase,
                             tipo = tipoEv,
                             categoria = "PRODUCTOS",
+                            esProducto = true,
                             accion = "REGISTRO_VENTA",
                             tituloBadge = badge,
                             usuarioNombre = userResponsable,
@@ -3863,8 +3808,9 @@ class MainActivity : AppCompatActivity() {
                 // Filtro Búsqueda libre
                 if (q.isNotEmpty()) {
                     val enUser = ev.usuarioNombre.lowercase().contains(q) || ev.usuarioRol.lowercase().contains(q)
-                    val enDisp = ev.dispositivo.lowercase().contains(q)
-                    val enElem = ev.elemento.lowercase().contains(q)
+                    val enDisp = ev.dispositivo.contains(q, ignoreCase = true) || ev.terminalId.contains(q, ignoreCase = true)
+                    val enElem = ev.elemento.contains(q, ignoreCase = true) || ev.codigoProducto.contains(q, ignoreCase = true) ||
+                        ev.codigosRelacionados.any { it.contains(q, ignoreCase = true) }
                     val enCli = ev.cliente.lowercase().contains(q) || (ev.celular ?: "").lowercase().contains(q)
                     val enDet = ev.detalles.lowercase().contains(q) || ev.tituloBadge.lowercase().contains(q) || ev.referencia.lowercase().contains(q)
                     if (!enUser && !enDisp && !enElem && !enCli && !enDet) continue
@@ -3910,15 +3856,16 @@ class MainActivity : AppCompatActivity() {
                 val tvResumen = findViewById<TextView>(R.id.tvAuditoriaResumen)
                 val fechaText = if (!fechaFiltro.isNullOrEmpty()) "del $fechaFiltro" else "totales"
                 tvResumen?.text = if (modoActual == "PRODUCTO") {
-                    "${filtrados.size} eventos de productos"
+                    tiposAuditoriaProductos[filtrosProductos.tipo] ?: "Movimientos de productos"
                 } else {
                     "📋 ${filtrados.size} actividades registradas ($fechaText)"
                 }
 
                 val tvDesglose = findViewById<TextView>(R.id.tvAuditoriaDesglose)
                 tvDesglose?.text = if (modoActual == "PRODUCTO") {
-                    "${filtrados.count { it.esEntrada }} entradas · ${filtrados.count { it.esSalidaVenta }} salidas · " +
-                        "${filtrados.count { it.accion == "REGISTRO_VENTA" && it.tipo == TipoAuditoriaEvento.VENTA }} ventas · $countBorrados anulaciones"
+                    val subidas = filtrados.count { (it.variacionStock ?: 0L) > 0 }
+                    val bajadas = filtrados.count { (it.variacionStock ?: 0L) < 0 }
+                    "$subidas aumentos de stock · $bajadas disminuciones de stock"
                 } else {
                     "$count2 asignaciones o cierres · $count3 cambios · $countBorrados anulaciones"
                 }
@@ -3928,30 +3875,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun actualizarEstilosBotonesTipoAuditoria() {
-        val btnTodos = findViewById<Button>(R.id.btnAuditTipoTodos)
-        val btnVentas = findViewById<Button>(R.id.btnAuditTipoVentas)
-        val btnSalas = findViewById<Button>(R.id.btnAuditTipoSalas)
-        val btnModif = findViewById<Button>(R.id.btnAuditTipoModif)
-        val btnBorrados = findViewById<Button>(R.id.btnAuditTipoBorrados)
-
-        val colorActivo = Color.parseColor("#DEFF9A")
-        val colorInactivo = Color.parseColor("#24283B")
-
-        btnTodos?.setBackgroundColor(if (auditFiltroTipo == "TODAS") colorActivo else colorInactivo)
-        btnTodos?.setTextColor(if (auditFiltroTipo == "TODAS") Color.BLACK else Color.WHITE)
-
-        btnVentas?.setBackgroundColor(if (auditFiltroTipo in setOf("VENTAS", "PRECIOS")) colorActivo else colorInactivo)
-        btnVentas?.setTextColor(if (auditFiltroTipo in setOf("VENTAS", "PRECIOS")) Color.BLACK else Color.WHITE)
-
-        btnSalas?.setBackgroundColor(if (auditFiltroTipo in setOf("SALAS", "SALIDAS")) colorActivo else colorInactivo)
-        btnSalas?.setTextColor(if (auditFiltroTipo in setOf("SALAS", "SALIDAS")) Color.BLACK else Color.WHITE)
-
-        btnModif?.setBackgroundColor(if (auditFiltroTipo in setOf("MODIF", "HORARIOS")) colorActivo else colorInactivo)
-        btnModif?.setTextColor(if (auditFiltroTipo in setOf("MODIF", "HORARIOS")) Color.BLACK else Color.WHITE)
-
-        btnBorrados?.setBackgroundColor(if (auditFiltroTipo == "BORRADOS") Color.parseColor("#FF5252") else colorInactivo)
-        btnBorrados?.setTextColor(if (auditFiltroTipo == "BORRADOS") Color.WHITE else Color.parseColor("#FF5252"))
+    private fun actualizarBotonesTipoAuditoria() {
+        val fila = findViewById<LinearLayout>(R.id.llAuditTipos)
+        val productos = auditModo == "PRODUCTO"
+        val tipos = if (productos) tiposAuditoriaProductos else linkedMapOf(
+            "TODAS" to "Todas",
+            "PRECIOS" to "Tarifas",
+            "SALAS" to "Asignaciones y cierres",
+            "HORARIOS" to "Horarios",
+            "BORRADOS" to "Anulaciones"
+        )
+        val actual = if (productos) filtrosMovimientos.tipo else auditFiltroTipo
+        fila.removeAllViews()
+        val densidad = resources.displayMetrics.density
+        for ((tipo, etiqueta) in tipos) {
+            val seleccionado = tipo == actual
+            val boton = Button(this).apply {
+                text = etiqueta
+                textSize = 12f
+                isSelected = seleccionado
+                setSingleLine(true)
+                setTypeface(null, Typeface.BOLD)
+                setBackgroundColor(Color.parseColor(if (seleccionado) "#DEFF9A" else "#24283B"))
+                setTextColor(if (seleccionado) Color.BLACK else Color.WHITE)
+                val margen = (10 * densidad).toInt()
+                setPadding(margen, 0, margen, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, (40 * densidad).toInt()
+                ).apply { marginEnd = (6 * densidad).toInt() }
+                setOnClickListener {
+                    if (productos) filtrosMovimientos = filtrosMovimientos.copy(tipo = tipo)
+                    else auditFiltroTipo = tipo
+                    actualizarBotonesTipoAuditoria()
+                    aplicarFiltrosAuditoria()
+                }
+            }
+            fila.addView(boton)
+        }
     }
 
     private fun mostrarDialogoSeleccionarSalaLibre(reserva: Reserva) {

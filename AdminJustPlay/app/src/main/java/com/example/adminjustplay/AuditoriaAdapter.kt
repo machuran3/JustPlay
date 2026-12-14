@@ -43,7 +43,9 @@ data class AuditoriaEvento(
     val codigoProducto: String = "",
     val usuarioId: String = "",
     val codigosRelacionados: List<String> = emptyList(),
-    val camposModificados: Set<String> = emptySet()
+    val camposModificados: Set<String> = emptySet(),
+    val terminalId: String = "",
+    val esProducto: Boolean = false
 )
 
 
@@ -85,19 +87,15 @@ class AuditoriaAdapter(
         holder.elemento.text = evento.elemento
         val rol = evento.usuarioRol.takeIf { it.isNotBlank() && it != "Venta" }?.let { " · $it" }.orEmpty()
         val identificador = evento.usuarioId.takeIf { it.isNotBlank() }?.let { " · ID $it" }.orEmpty()
-        val responsable = when {
-            evento.esSalidaVenta -> "Vendió"
-            evento.esEntrada -> "Registró la entrada"
-            evento.accion == "CREACION" -> "Creó"
-            evento.esCambioCodigo -> "Cambió el código"
-            evento.accion == "AJUSTE_STOCK" -> "Ajustó"
-            evento.esEdicionProducto -> "Editó"
-            else -> "Por"
+        holder.usuario.text = when {
+            !evento.esProducto -> "Por ${evento.usuarioNombre.ifBlank { "Autor sin registrar" }}$rol$identificador"
+            evento.usuarioNombre.isNotBlank() -> "Responsable · ${evento.usuarioNombre}$rol$identificador"
+            evento.usuarioRol == "POS Desktop" && evento.dispositivo.isNotBlank() -> "Terminal · ${evento.dispositivo}"
+            else -> "Responsable sin registrar"
         }
-        holder.usuario.text = "$responsable ${evento.usuarioNombre.ifBlank { "Autor sin registrar" }}$rol$identificador"
         holder.fecha.text = evento.fechaHora.ifBlank { "Fecha y hora sin registrar" }
-        val stock = if (evento.stockAnterior != null && evento.stockActual != null) {
-            val delta = evento.stockActual - evento.stockAnterior
+        val delta = evento.variacionStock
+        val stock = if (delta != null) {
             val cambio = when {
                 delta > 0 -> "+$delta"
                 delta < 0 -> delta.toString()
@@ -105,6 +103,11 @@ class AuditoriaAdapter(
             }
             "Stock  ${evento.stockAnterior} → ${evento.stockActual}  ($cambio)"
         } else ""
+        holder.stock.setTextColor(Color.parseColor(when {
+            delta == null || delta == 0L -> "#E3F7FE"
+            delta > 0 -> "#A2E4BD"
+            else -> "#FFD480"
+        }))
         holder.mostrar(holder.stock, stock)
         holder.mostrar(holder.cliente, evento.cliente.takeIf { it.isNotBlank() }?.let {
             val celular = evento.celular?.takeIf { it.isNotBlank() && it != "S/N" }
@@ -115,7 +118,10 @@ class AuditoriaAdapter(
         } else "")
         val referencia = evento.referencia.takeIf { it.isNotBlank() }?.let { "Referencia $it" }
         holder.mostrar(holder.detalles, listOfNotNull(evento.detalles.takeIf { it.isNotBlank() }, referencia).joinToString("\n"))
-        holder.mostrar(holder.dispositivo, evento.dispositivo.takeIf { it.isNotBlank() }?.let { "Dispositivo $it" }.orEmpty())
+        val principalEsTerminal = evento.esProducto && evento.usuarioNombre.isBlank() && evento.usuarioRol == "POS Desktop"
+        val equipo = evento.dispositivo.takeIf { it.isNotBlank() && !principalEsTerminal }?.let { "Dispositivo $it" }
+        val terminal = evento.terminalId.takeIf { it.isNotBlank() }?.let { "ID de terminal $it" }
+        holder.mostrar(holder.dispositivo, listOfNotNull(equipo, terminal).joinToString(" · "))
         holder.comprobante.visibility = if (evento.comprobanteUri.isNullOrBlank()) View.GONE else View.VISIBLE
         holder.comprobante.setOnClickListener { onVerComprobante(evento) }
     }

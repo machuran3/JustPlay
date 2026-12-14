@@ -41,7 +41,9 @@ data class AuditoriaEvento(
     val accion: String = "",
     val referencia: String = "",
     val codigoProducto: String = "",
-    val usuarioId: String = ""
+    val usuarioId: String = "",
+    val codigosRelacionados: List<String> = emptyList(),
+    val camposModificados: Set<String> = emptySet()
 )
 
 
@@ -83,12 +85,25 @@ class AuditoriaAdapter(
         holder.elemento.text = evento.elemento
         val rol = evento.usuarioRol.takeIf { it.isNotBlank() && it != "Venta" }?.let { " · $it" }.orEmpty()
         val identificador = evento.usuarioId.takeIf { it.isNotBlank() }?.let { " · ID $it" }.orEmpty()
-        holder.usuario.text = "Por ${evento.usuarioNombre.ifBlank { "autor sin registrar" }}$rol$identificador"
+        val responsable = when {
+            evento.esSalidaVenta -> "Vendió"
+            evento.esEntrada -> "Registró la entrada"
+            evento.accion == "CREACION" -> "Creó"
+            evento.esCambioCodigo -> "Cambió el código"
+            evento.accion == "AJUSTE_STOCK" -> "Ajustó"
+            evento.esEdicionProducto -> "Editó"
+            else -> "Por"
+        }
+        holder.usuario.text = "$responsable ${evento.usuarioNombre.ifBlank { "Autor sin registrar" }}$rol$identificador"
         holder.fecha.text = evento.fechaHora.ifBlank { "Fecha y hora sin registrar" }
         val stock = if (evento.stockAnterior != null && evento.stockActual != null) {
             val delta = evento.stockActual - evento.stockAnterior
-            val cambio = if (delta > 0) "+$delta" else delta.toString()
-            "Stock anterior ${evento.stockAnterior} · Cambio $cambio · Stock final ${evento.stockActual}"
+            val cambio = when {
+                delta > 0 -> "+$delta"
+                delta < 0 -> delta.toString()
+                else -> "sin cambio"
+            }
+            "Stock  ${evento.stockAnterior} → ${evento.stockActual}  ($cambio)"
         } else ""
         holder.mostrar(holder.stock, stock)
         holder.mostrar(holder.cliente, evento.cliente.takeIf { it.isNotBlank() }?.let {

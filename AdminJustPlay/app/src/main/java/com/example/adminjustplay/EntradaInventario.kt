@@ -88,20 +88,25 @@ internal fun DatabaseReference.publicarEntrada(movimiento: DataSnapshot, complet
     }, false)
 }
 
-internal fun DatabaseReference.eliminarProductoArchivado(codigo: String, completar: (Boolean) -> Unit) {
+internal fun DatabaseReference.eliminarProductoArchivado(codigo: String, completar: (DataSnapshot?) -> Unit) {
     val referencia = child("productos_catalogo").child(codigo)
     referencia.get().addOnSuccessListener { producto ->
+        if (!producto.exists()) {
+            completar(null)
+            return@addOnSuccessListener
+        }
         val entradas = producto.child(ENTRADAS_INVENTARIO)
         fun eliminar() {
             referencia.runTransaction(object : Transaction.Handler {
+                private var coincide = false
                 override fun doTransaction(actual: MutableData): Transaction.Result {
-                    if (actual.child(ENTRADAS_INVENTARIO).value != entradas.value) return Transaction.abort()
-                    actual.value = null
+                    coincide = actual.value == producto.value
+                    if (coincide) actual.value = null
                     return Transaction.success(actual)
                 }
 
                 override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                    completar(error == null && committed)
+                    completar(producto.takeIf { error == null && committed && coincide })
                 }
             }, false)
         }
@@ -116,8 +121,8 @@ internal fun DatabaseReference.eliminarProductoArchivado(codigo: String, complet
                     }
                 }
                 if (archivadas) eliminar()
-                else completar(false)
-            }.addOnFailureListener { completar(false) }
+                else completar(null)
+            }.addOnFailureListener { completar(null) }
         }
-    }.addOnFailureListener { completar(false) }
+    }.addOnFailureListener { completar(null) }
 }

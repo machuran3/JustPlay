@@ -35,75 +35,80 @@ internal fun DatabaseReference.descontarStock(
     }, false)
 }
 
+internal data class CambioProducto(
+    val stockAnterior: Int,
+    val stockNuevo: Int,
+    val valoresAnteriores: Map<String, Any?>
+)
+
 internal fun DatabaseReference.guardarProductoConStock(
     campos: Map<String, Any>,
     stockNuevo: Int?,
     incremento: Int?,
     crear: Boolean,
     saldoEsperado: Int?,
-    alTerminar: (anterior: Int?, actual: Int?) -> Unit
+    alTerminar: (CambioProducto?) -> Unit
 ) {
     runTransaction(object : Transaction.Handler {
-        private var previo = 0
-        private var siguiente = 0
-        private var aplicado = false
+        private var resultado: CambioProducto? = null
 
         override fun doTransaction(producto: MutableData): Transaction.Result {
-            aplicado = false
+            resultado = null
             val existe = producto.value != null
             if (crear == existe) return Transaction.success(producto)
             val stock = producto.child("stock_actual")
-            previo = stock.getValue(Int::class.java) ?: producto.child("currentStock").getValue(Int::class.java) ?: 0
+            val previo = stock.getValue(Int::class.java) ?: producto.child("currentStock").getValue(Int::class.java) ?: 0
             if (saldoEsperado != null && previo != saldoEsperado) return Transaction.success(producto)
             val cantidad = incremento?.let { previo.toLong() + it } ?: (stockNuevo ?: previo).toLong()
             if (cantidad !in 0L..Int.MAX_VALUE.toLong()) return Transaction.abort()
-            siguiente = cantidad.toInt()
+            val siguiente = cantidad.toInt()
+            resultado = CambioProducto(previo, siguiente, campos.keys.associateWith { producto.child(it).value }
+                .toMutableMap().apply { if (get("precio_unitario") == null) put("precio_unitario", producto.child("unitPrice").value) })
             for ((campo, valor) in campos) producto.child(campo).value = valor
             if (stockNuevo != null || incremento != null) stock.value = siguiente
-            aplicado = true
             return Transaction.success(producto)
         }
 
         override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-            if (error == null && committed && aplicado) alTerminar(previo, siguiente)
-            else alTerminar(null, null)
+            alTerminar(resultado.takeIf { error == null && committed })
         }
     }, false)
 }
 
 internal fun DatabaseReference.migrarCodigoProducto(
     desde: String, hasta: String, campos: Map<String, Any>, stockNuevo: Int?,
-    incremento: Int?, saldoEsperado: Int?, alTerminar: (Int?, Int?) -> Unit
+    incremento: Int?, saldoEsperado: Int?, alTerminar: (CambioProducto?) -> Unit
 ) {
     runTransaction(object : Transaction.Handler {
-        private var previo = 0
-        private var siguiente = 0
-        private var aplicado = false
+        private var resultado: CambioProducto? = null
 
         override fun doTransaction(catalogo: MutableData): Transaction.Result {
-            aplicado = false
+            resultado = null
             val origen = catalogo.child(desde)
             val destino = catalogo.child(hasta)
             val migrado = origen.value ?: return Transaction.success(catalogo)
             if (destino.value != null) return Transaction.success(catalogo)
-            previo = origen.child("stock_actual").getValue(Int::class.java)
+            val previo = origen.child("stock_actual").getValue(Int::class.java)
                 ?: origen.child("currentStock").getValue(Int::class.java) ?: 0
             if (saldoEsperado != null && saldoEsperado != previo) return Transaction.success(catalogo)
             val cantidad = incremento?.let { previo.toLong() + it } ?: (stockNuevo ?: previo).toLong()
             if (cantidad !in 0L..Int.MAX_VALUE.toLong()) return Transaction.abort()
-            siguiente = cantidad.toInt()
+            val siguiente = cantidad.toInt()
 
+            resultado = CambioProducto(previo, siguiente, campos.keys.associateWith { origen.child(it).value }
+                .toMutableMap().apply {
+                    put("codigo_barras", desde)
+                    if (get("precio_unitario") == null) put("precio_unitario", origen.child("unitPrice").value)
+                })
             destino.value = migrado
             campos.forEach { (key, value) -> destino.child(key).value = value }
             destino.child("stock_actual").value = siguiente
             origen.value = null
-            aplicado = true
             return Transaction.success(catalogo)
         }
 
         override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-            if (error == null && committed && aplicado) alTerminar(previo, siguiente)
-            else alTerminar(null, null)
+            alTerminar(resultado.takeIf { error == null && committed })
         }
     }, false)
 }

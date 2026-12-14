@@ -574,6 +574,11 @@ class PosManagementManager(
         gramajeExistente: String = "",
         codigoEmpresaExistente: String = ""
     ) {
+        val responsable = PresenciaManager.obtenerNombreUsuario(context).trim()
+        if (responsable.isBlank()) {
+            Toast.makeText(context, "Configura tu nombre en Admin para registrar quién cambia el catálogo.", Toast.LENGTH_LONG).show()
+            return
+        }
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 20, 24, 20)
@@ -787,34 +792,41 @@ class PosManagementManager(
                             stock - stockExistente
                         } else null
 
-                        fun registrarCambios(anterior: Int, actual: Int) {
-                            productAuditManager.registrarAuditoriaProducto(
-                                tipoOperacion = when {
-                                    esNuevo -> "CREACION"
-                                    codigoCambio -> "MIGRACION_CODIGO"
-                                    anterior != actual -> "AJUSTE_STOCK"
-                                    else -> "EDICION"
-                                },
-                                codigoBarras = code,
-                                nombreProducto = name,
-                                categoria = cat,
-                                precioAnterior = if (esNuevo) 0.0 else precioExistente,
-                                precioNuevo = price,
-                                stockAnterior = anterior,
-                                stockNuevo = actual,
-                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
-                                usuarioRol = "Administrador",
-                                detalles = if (esNuevo) "Producto creado por el Administrador" else if (codigoCambio) "Código migrado de $codigoExistente a $code" else "Precio/stock/gramaje actualizados"
-                            )
-
-                            Toast.makeText(context, "Producto '$name' guardado exitosamente", Toast.LENGTH_SHORT).show()
-                        }
                         val catalogo = database.child("productos_catalogo")
                         val esperado = stockExistente.takeIf { !esNuevo && cambiarStock && incremento == null }
-                        val alGuardar: (Int?, Int?) -> Unit = { anterior, actual ->
-                            if (anterior == null || actual == null) {
+                        val alGuardar: (CambioProducto?) -> Unit = { resultado ->
+                            if (resultado == null) {
                                 Toast.makeText(context, "No se pudo guardar. Vuelve a abrir el producto para verificar el código y el saldo actual.", Toast.LENGTH_LONG).show()
-                            } else registrarCambios(anterior, actual)
+                            } else {
+                                val anterior = resultado.stockAnterior
+                                val actual = resultado.stockNuevo
+                                val cambios = if (esNuevo) emptyMap() else cambiosProducto(resultado.valoresAnteriores, map)
+                                if (esNuevo || anterior != actual || cambios.isNotEmpty()) {
+                                    productAuditManager.registrarAuditoriaProducto(
+                                        tipoOperacion = when {
+                                            esNuevo -> "CREACION"
+                                            cambios.keys.any { it in camposCodigoProducto } -> "MIGRACION_CODIGO"
+                                            anterior != actual -> "AJUSTE_STOCK"
+                                            else -> "EDICION"
+                                        },
+                                        codigoBarras = code,
+                                        nombreProducto = name,
+                                        categoria = cat,
+                                        precioAnterior = (resultado.valoresAnteriores["precio_unitario"] as? Number)?.toDouble() ?: 0.0,
+                                        precioNuevo = price,
+                                        stockAnterior = anterior,
+                                        stockNuevo = actual,
+                                        usuarioNombre = responsable,
+                                        cambios = cambios
+                                    ) { publicado ->
+                                        val mensaje = if (publicado) "Producto '$name' guardado"
+                                            else "Producto guardado. Firebase no confirmó el registro de auditoría."
+                                        Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Producto '$name' guardado", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                         if (codigoCambio) {
                             catalogo.migrarCodigoProducto(
@@ -837,24 +849,24 @@ class PosManagementManager(
         if (codigoExistente != null) {
             dialogBuilder.setNeutralButton("🗑️ Eliminar") { _, _ ->
                 database.eliminarProductoArchivado(codigoExistente) { eliminado ->
-                    if (!eliminado) {
+                    if (eliminado == null) {
                         Toast.makeText(context, "No se pudo eliminar. Revisa la conexión y las entradas pendientes.", Toast.LENGTH_LONG).show()
                         return@eliminarProductoArchivado
                     }
                     productAuditManager.registrarAuditoriaProducto(
                         tipoOperacion = "ELIMINACION",
                         codigoBarras = codigoExistente,
-                        nombreProducto = nombreExistente,
-                        categoria = categoriaExistente,
-                        precioAnterior = precioExistente,
-                        precioNuevo = 0.0,
-                        stockAnterior = stockExistente,
+                        nombreProducto = eliminado.child("nombre").getValue(String::class.java) ?: nombreExistente,
+                        categoria = eliminado.child("categoria").getValue(String::class.java) ?: categoriaExistente,
+                        stockAnterior = (eliminado.child("stock_actual").value as? Number)?.toInt()
+                            ?: (eliminado.child("currentStock").value as? Number)?.toInt() ?: 0,
                         stockNuevo = 0,
-                        usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
-                        usuarioRol = "Administrador",
-                        detalles = "Producto eliminado del catálogo"
-                    )
-                    Toast.makeText(context, "Producto eliminado", Toast.LENGTH_SHORT).show()
+                        usuarioNombre = responsable
+                    ) { publicado ->
+                        val mensaje = if (publicado) "Producto eliminado"
+                            else "Producto eliminado. Firebase no confirmó el registro de auditoría."
+                        Toast.makeText(context, mensaje, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }

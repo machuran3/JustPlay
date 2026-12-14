@@ -57,13 +57,15 @@ class ProductAuditManager(
         stockNuevo: Int = 0,
         usuarioNombre: String = "Admin",
         usuarioRol: String = "Administrador",
-        detalles: String = ""
+        detalles: String = "",
+        cambios: Map<String, Map<String, String>> = emptyMap(),
+        alPublicar: (Boolean) -> Unit = {}
     ) {
         val now = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date())
         val timestamp = System.currentTimeMillis()
         val dispositivoModelo = DeviceInfoProvider.getDeviceModel()
 
-        val logId = database.child("auditoria_productos").push().key ?: return
+        val logId = database.child("auditoria_productos").push().key ?: run { alPublicar(false); return }
         val logData = mapOf(
             "id" to logId,
             "tipo_operacion" to tipoOperacion,
@@ -75,6 +77,8 @@ class ProductAuditManager(
             "stock_anterior" to stockAnterior,
             "stock_nuevo" to stockNuevo,
             "usuario_nombre" to usuarioNombre,
+            "usuario_id" to PresenciaManager.obtenerOcrearUserId(context),
+            "cambios" to cambios,
             "usuario_rol" to usuarioRol,
             "dispositivo_modelo" to dispositivoModelo,
             "fecha_hora" to now,
@@ -83,6 +87,7 @@ class ProductAuditManager(
         )
 
         database.child("auditoria_productos").child(logId).setValue(logData)
+            .addOnCompleteListener { alPublicar(it.isSuccessful) }
     }
 
     fun mostrarDialogoHistorialAuditoriaProductos() {

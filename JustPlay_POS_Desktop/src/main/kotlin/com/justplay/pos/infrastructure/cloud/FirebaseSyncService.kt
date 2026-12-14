@@ -340,7 +340,6 @@ class FirebaseSyncService(
             if (before == null && (!includeStock || expectedStock != null)) return@withContext false
             val stockBefore = (before?.get("stock_actual") ?: before?.get("currentStock"))?.asInt ?: 0
             if (expectedStock != null && expectedStock != stockBefore) return@withContext false
-            val priceBefore = (before?.get("precio_unitario") ?: before?.get("unitPrice"))?.asDouble ?: 0.0
             val stockAfter = if (includeStock) product.currentStock else stockBefore
             // Older queued edits have no baseline, so they cannot replace the live stock.
             if (before != null && includeStock && expectedStock == null && stockAfter != stockBefore) return@withContext false
@@ -359,39 +358,11 @@ class FirebaseSyncService(
             val payload = before?.deepCopy() ?: com.google.gson.JsonObject()
             escribirCampos.forEach { (field, value) -> payload.add(field, gson.toJsonTree(value)) }
             if (includeStock) payload.addProperty("stock_actual", stockAfter)
+            val operador = security.operador.value
             val request = Request.Builder().url(url).header("if-match", etag)
                 .put(gson.toJson(payload).toRequestBody(jsonMediaType)).build()
             val success = client.newCall(request).execute().use { response -> response.isSuccessful }
-
-            if (success) {
-                try {
-                    val auditData = mapOf(
-                        "tipo_operacion" to when {
-                            before == null -> "CREACION"
-                            stockBefore != stockAfter -> "AJUSTE_STOCK"
-                            else -> "EDICION"
-                        },
-                        "codigo_barras" to product.barcode,
-                        "nombre_producto" to product.name,
-                        "categoria" to product.category,
-                        "precio_anterior" to priceBefore,
-                        "precio_nuevo" to (payload.get("precio_unitario")?.asDouble ?: priceBefore),
-                        "stock_anterior" to stockBefore,
-                        "stock_nuevo" to stockAfter,
-                        "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
-                        "usuario_rol" to "POS Desktop",
-                        "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
-                        "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
-                        "timestamp" to System.currentTimeMillis(),
-                        "detalles" to "Guardado desde POS Desktop (${product.unitPrice} Bs | Stock: $stockAfter)"
-                    )
-                    val auditReq = Request.Builder()
-                        .url("$baseUrl/auditoria_productos.json")
-                        .post(gson.toJson(auditData).toRequestBody(jsonMediaType))
-                        .build()
-                    client.newCall(auditReq).execute().close()
-                } catch (_: Exception) {}
-            }
+            if (success) registrarCambioCatalogo(security, operador, product.barcode, before, payload, stockBefore, stockAfter)
             success
         } catch (e: Exception) {
             e.printStackTrace()
@@ -435,6 +406,8 @@ class FirebaseSyncService(
                     it.editarProducto && it.crearProducto && it.eliminarProducto && (!includeStock || it.ajustarStock)
                 }) return@withContext false
 
+            val anterior = registrado.deepCopy().apply { addProperty("codigo_barras", original.barcode) }
+            val operador = security.operador.value
             camposProducto(updated).forEach { (key, value) -> registrado.add(key, gson.toJsonTree(value)) }
             if (includeStock) registrado.addProperty("stock_actual", updated.currentStock)
             catalogo.remove(original.barcode)
@@ -442,25 +415,8 @@ class FirebaseSyncService(
             val request = Request.Builder().url(url).header("if-match", etag)
                 .put(gson.toJson(catalogo).toRequestBody(jsonMediaType)).build()
             val confirmado = client.newCall(request).execute().use { it.isSuccessful }
-            if (confirmado) {
-                val id = java.util.UUID.randomUUID().toString()
-                val ahora = java.util.Date()
-                val auditoria = gson.toJsonTree(mapOf(
-                    "id" to id,
-                    "tipo_operacion" to "MIGRACION_CODIGO",
-                    "codigo_barras" to updated.barcode,
-                    "nombre_producto" to updated.name,
-                    "usuario_nombre" to security.auditActor(),
-                    "usuario_rol" to "POS Desktop",
-                    "dispositivo_modelo" to security.identity.pcName,
-                    "stock_anterior" to saldo,
-                    "stock_nuevo" to if (includeStock) updated.currentStock else saldo,
-                    "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
-                    "timestamp" to ahora.time,
-                    "detalles" to "Código ${original.barcode} → ${updated.barcode}"
-                )).asJsonObject
-                publicarMovimientos(mapOf(id to auditoria))
-            }
+            if (confirmado) registrarCambioCatalogo(security, operador, updated.barcode, anterior, registrado,
+                saldo, if (includeStock) updated.currentStock else saldo)
             confirmado
         } catch (e: Exception) {
             e.printStackTrace()
@@ -470,18 +426,20 @@ class FirebaseSyncService(
 
     override suspend fun deleteProductFromCloud(barcode: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (securityService?.verifyInventoryPermission { it.eliminarProducto } != true) {
-                return@withContext false
-            }
+            val security = securityService ?: return@withContext false
+            if (!security.verifyInventoryPermission { it.eliminarProducto }) return@withContext false
+            val operador = security.operador.value
 
             val url = "$baseUrl/productos_catalogo/$barcode.json"
             val lectura = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
-            val (etag, entradas) = client.newCall(lectura).execute().use { response ->
+            val (etag, producto) = client.newCall(lectura).execute().use { response ->
                 if (!response.isSuccessful) return@withContext false
                 val revision = response.header("ETag") ?: return@withContext false
-                val producto = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
-                revision to producto?.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonObject("entradas_inventario")
+                val encontrado = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                    ?.takeIf { it.isJsonObject }?.asJsonObject ?: return@withContext false
+                revision to encontrado
             }
+            val entradas = producto.getAsJsonObject("entradas_inventario")
             if (entradas != null) {
                 val archivo = Request.Builder().url("$baseUrl/entradas_inventario.json").get().build()
                 val archivadas = client.newCall(archivo).execute().use { response ->
@@ -508,30 +466,83 @@ class FirebaseSyncService(
             }
 
             if (success) {
-                try {
-                    val auditData = mapOf(
-                        "tipo_operacion" to "ELIMINACION",
-                        "codigo_barras" to barcode,
-                        "nombre_producto" to "Producto $barcode",
-                        "usuario_nombre" to (securityService?.auditActor() ?: "POS Desktop"),
-                        "usuario_rol" to "POS Desktop",
-                        "dispositivo_modelo" to "POS PC (${securityService?.identity?.pcName ?: "Desktop"})",
-                        "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date()),
-                        "timestamp" to System.currentTimeMillis(),
-                        "detalles" to "Eliminado desde POS Desktop"
-                    )
-                    val auditReq = Request.Builder()
-                        .url("$baseUrl/auditoria_productos.json")
-                        .post(gson.toJson(auditData).toRequestBody(jsonMediaType))
-                        .build()
-                    client.newCall(auditReq).execute().close()
-                } catch (_: Exception) {}
+                val saldo = (producto.get("stock_actual") ?: producto.get("currentStock"))?.asInt ?: 0
+                registrarCambioCatalogo(security, operador, barcode, producto, null, saldo, 0)
             }
             success
         } catch (e: Exception) {
             e.printStackTrace()
             false
         }
+    }
+
+    private fun registrarCambioCatalogo(
+        security: DeviceSecurityService,
+        operador: com.justplay.pos.infrastructure.security.OperadorPOS?,
+        barcode: String,
+        antes: com.google.gson.JsonObject?,
+        despues: com.google.gson.JsonObject?,
+        stockAntes: Int,
+        stockDespues: Int
+    ) {
+        fun dato(producto: com.google.gson.JsonObject?, campo: String): String {
+            val alternativo = when (campo) {
+                "nombre" -> "name"
+                "precio_unitario" -> "unitPrice"
+                "categoria" -> "category"
+                "costo_compra" -> "costPrice"
+                "stock_minimo_alerta" -> "minStockAlert"
+                "unidad_medida" -> "unitOfMeasure"
+                "activo" -> "active"
+                else -> null
+            }
+            val valor = (producto?.get(campo) ?: alternativo?.let { producto?.get(it) })
+                ?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive ?: return ""
+            return when {
+                valor.isBoolean -> if (valor.asBoolean) "Sí" else "No"
+                valor.isNumber -> valor.asBigDecimal.stripTrailingZeros().toPlainString()
+                else -> valor.asString
+            }
+        }
+        val cambios = buildMap {
+            if (antes != null && despues != null) {
+                val campos = listOf("codigo_barras", "codigo_empresa", "nombre", "gramaje", "categoria",
+                    "precio_unitario", "costo_compra", "stock_minimo_alerta", "unidad_medida", "activo")
+                for (campo in campos) {
+                    val previo = dato(antes, campo).ifEmpty { if (campo == "codigo_barras") barcode else "" }
+                    val nuevo = dato(despues, campo).ifEmpty { if (campo == "codigo_barras") barcode else "" }
+                    if (previo != nuevo) put(campo, mapOf("anterior" to previo, "nuevo" to nuevo))
+                }
+            }
+        }
+        val tipo = when {
+            antes == null -> "CREACION"
+            despues == null -> "ELIMINACION"
+            "codigo_barras" in cambios || "codigo_empresa" in cambios -> "MIGRACION_CODIGO"
+            stockAntes != stockDespues -> "AJUSTE_STOCK"
+            cambios.isNotEmpty() -> "EDICION"
+            else -> return
+        }
+        val id = java.util.UUID.randomUUID().toString()
+        val ahora = java.util.Date()
+        val producto = despues ?: antes
+        val evento = gson.toJsonTree(mapOf(
+            "id" to id,
+            "tipo_operacion" to tipo,
+            "codigo_barras" to barcode,
+            "nombre_producto" to dato(producto, "nombre").ifEmpty { "Producto $barcode" },
+            "categoria" to dato(producto, "categoria"),
+            "stock_anterior" to stockAntes,
+            "stock_nuevo" to stockDespues,
+            "usuario_nombre" to (operador?.nombre ?: "Sin operador registrado"),
+            "usuario_id" to operador?.id,
+            "usuario_rol" to "POS Desktop",
+            "dispositivo_modelo" to security.identity.pcName,
+            "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
+            "timestamp" to ahora.time,
+            "cambios" to cambios
+        )).asJsonObject
+        publicarMovimientos(mapOf(id to evento))
     }
 
     override suspend fun fetchBasePrices(): Map<String, Double> = withContext(Dispatchers.IO) {

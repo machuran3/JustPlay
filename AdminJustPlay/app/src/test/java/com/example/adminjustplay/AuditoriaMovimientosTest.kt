@@ -7,6 +7,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuditoriaMovimientosTest {
+    @Test
+    fun unaEdicionMixtaSeEncuentraPorStockPorEdicionYPorCualquieraDeSusCodigos() {
+        val evento = AuditoriaEvento(
+            accion = "MIGRACION_CODIGO", stockAnterior = 0, stockActual = 2,
+            codigoProducto = "B-002", codigosRelacionados = listOf("B-001", "EMP-47"),
+            camposModificados = setOf("codigo_barras", "nombre")
+        )
+        assertTrue(FiltrosMovimientos(producto = "B-001", tipo = "CODIGOS").incluye(evento))
+        assertTrue(FiltrosMovimientos(producto = "EMP-47", tipo = "EDICIONES").incluye(evento))
+        assertTrue(FiltrosMovimientos(producto = "B-002", tipo = "AJUSTES").incluye(evento))
+        assertFalse(FiltrosMovimientos(tipo = "VENTAS").incluye(evento))
+    }
+
+    @Test
+    fun losCambiosGuardanValoresAnterioresRealesYNoMarcanUnPrecioIgual() {
+        val cambios = cambiosProducto(
+            mapOf("nombre" to "Agua", "codigo_empresa" to "001", "precio_unitario" to 5L),
+            mapOf("nombre" to "Agua mineral", "codigo_empresa" to "002", "precio_unitario" to 5.0, "fecha_actualizacion" to "hoy")
+        )
+        assertEquals(setOf("nombre", "codigo_empresa"), cambios.keys)
+        assertEquals(mapOf("anterior" to "001", "nuevo" to "002"), cambios["codigo_empresa"])
+    }
+
     private val venta = AuditoriaEvento(
         accion = "VENTA_DESCUENTO",
         stockAnterior = 5,

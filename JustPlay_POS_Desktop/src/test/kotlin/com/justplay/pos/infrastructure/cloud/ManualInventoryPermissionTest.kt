@@ -27,6 +27,7 @@ class ManualInventoryPermissionTest {
         val configDisponible = AtomicBoolean(true)
         val puedeEditar = AtomicBoolean(false)
         val autorizada = AtomicBoolean(true)
+        val auditado = AtomicReference<com.google.gson.JsonObject>()
         val producto = AtomicReference("""{"nombre":"Agua","stock_actual":13,"precio_unitario":5}""")
         val servidor = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         servidor.createContext("/") { exchange ->
@@ -38,6 +39,12 @@ class ManualInventoryPermissionTest {
                     else 503 to null
                 metodo == "GET" && ruta.startsWith("/terminales_pos/") ->
                     200 to """{"autorizado":${autorizada.get()},"ventasHabilitadas":false,"inventarioHabilitado":${inventario.get()}}"""
+                metodo == "GET" && ruta.startsWith("/presencia_usuarios/1234abcd/") -> 200 to when (ruta.substringAfterLast('/')) {
+                    "nombre.json" -> """"María""""
+                    "app.json" -> """"EmployJustPlay""""
+                    "bloqueado.json" -> "false"
+                    else -> "null"
+                }
                 metodo == "GET" && ruta == "/productos_catalogo/A.json" -> {
                     exchange.responseHeaders.set("ETag", "\"producto\"")
                     200 to producto.get()
@@ -54,7 +61,11 @@ class ManualInventoryPermissionTest {
                     producto.set("null")
                     200 to null
                 }
-                ruta == "/auditoria_productos.json" -> 200 to null
+                ruta == "/auditoria_productos.json" -> {
+                    val cuerpo = exchange.requestBody.bufferedReader().use { it.readText() }
+                    auditado.set(JsonParser.parseString(cuerpo).asJsonObject.entrySet().single().value.asJsonObject)
+                    200 to null
+                }
                 else -> 404 to null
             }
             if (body == null) exchange.sendResponseHeaders(status, -1)
@@ -85,11 +96,20 @@ class ManualInventoryPermissionTest {
             assertEquals("Agua", JsonParser.parseString(producto.get()).asJsonObject["nombre"].asString)
 
             puedeEditar.set(true)
+            seguridad.seleccionarOperador("1234abcd")
             assertTrue(seguridad.permisosInventarioActuales()?.editarProducto == true)
             assertFalse(seguridad.isDeviceRevokedFlow.value)
             assertFalse(servicio.isPosAuthorized())
             assertTrue(servicio.pushProductToCloud(cambio.copy(companyCode = "AB-001"), includeStock = false))
             assertEquals("AB-001", JsonParser.parseString(producto.get()).asJsonObject["codigo_empresa"].asString)
+            val evento = auditado.get()
+            assertEquals("MIGRACION_CODIGO", evento["tipo_operacion"].asString)
+            assertEquals("María", evento["usuario_nombre"].asString)
+            assertEquals("1234abcd", evento["usuario_id"].asString)
+            assertEquals("AB-001", evento["cambios"].asJsonObject["codigo_empresa"].asJsonObject["nuevo"].asString)
+            assertEquals("Agua", evento["cambios"].asJsonObject["nombre"].asJsonObject["anterior"].asString)
+            assertEquals(12, evento["stock_anterior"].asInt)
+            assertEquals(12, evento["stock_nuevo"].asInt)
             assertEquals(12, saldo())
 
             autorizada.set(false)

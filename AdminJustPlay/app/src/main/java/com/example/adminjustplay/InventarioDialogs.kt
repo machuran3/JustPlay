@@ -134,10 +134,11 @@ internal fun mostrarFormularioFiltros(context: Context, actual: FiltrosMovimient
     val campos = camposInventario(context)
     val producto = campos.campo("Producto o código").apply { setText(actual.producto) }
     val responsable = campos.campo("Responsable o ID").apply { setText(actual.responsable) }
-    val tipos = listOf("TODAS", "ENTRADAS", "VENTAS", "AJUSTES", "ANULACIONES", "UMBRAL")
+    val tipos = listOf("TODAS", "VENTAS", "ENTRADAS", "ALTAS", "EDICIONES", "CODIGOS", "AJUSTES", "ANULACIONES", "UMBRAL")
     val tipo = Spinner(context).apply {
         adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-            listOf("Todos los movimientos", "Entradas", "Ventas", "Ajustes y devoluciones", "Anulaciones", "Alertas 5 → 4"))
+            listOf("Todos los movimientos", "Ventas de productos", "Entradas de mercancía", "Productos creados",
+                "Ediciones de productos", "Cambios de código", "Ajustes y devoluciones", "Bajas y anulaciones", "Alertas 5 → 4"))
         setSelection(tipos.indexOf(actual.tipo).coerceAtLeast(0))
         campos.addView(this)
     }

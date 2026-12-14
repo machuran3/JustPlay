@@ -1,6 +1,11 @@
 package com.justplay.pos.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.defaultScrollbarStyle
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -20,6 +25,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.justplay.pos.core.models.Product
 import com.justplay.pos.ui.theme.*
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProductManagerDialog(
     initialProduct: Product?,
@@ -159,468 +165,492 @@ fun ProductManagerDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = CardDark,
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
-            modifier = Modifier
-                .width(480.dp)
-                .onPreviewKeyEvent { keyEvent ->
-                    if (keyEvent.key == Key.Enter && keyEvent.type == KeyEventType.KeyDown) {
-                        if (canSave && !isSaving) {
-                            performSave()
-                            return@onPreviewKeyEvent true
-                        }
-                    }
-                    false
-                }
-        ) {
-            Column(modifier = Modifier.padding(24.dp)) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = if (initialProduct == null) "📦 Nuevo Producto al Catálogo" else "✏️ Editar Producto",
-                        color = TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-                        Icon(imageVector = Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                if (!canEditInfo || !canEditStock) {
-                    Surface(
-                        color = WarningYellow.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                    ) {
-                        val msg = when {
-                            !canEditInfo && canEditStock -> "🔒 Modo Solo Stock: El Administrador deshabilitó editar datos/precios; solo puedes ajustar el stock."
-                            canEditInfo && !canEditStock -> "🔒 Stock Bloqueado: El Administrador deshabilitó modificar el stock."
-                            else -> "🔒 Solo Lectura: El Administrador restringió la edición de este producto."
-                        }
-                        Text(
-                            text = msg,
-                            color = WarningYellow,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(8.dp)
-                        )
-                    }
-                }
-
-                // Código de Barras (Editable)
-                OutlinedTextField(
-                    value = barcode,
-                    onValueChange = { if (canEditInfo) barcode = it },
-                    enabled = canEditInfo,
-                    label = { Text("Código de Barras", fontSize = 12.sp) },
-                    isError = isDuplicateBarcode,
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceDark,
-                        unfocusedContainerColor = SurfaceDark,
-                        focusedBorderColor = if (isDuplicateBarcode) AlertRed else AccentLime,
-                        unfocusedBorderColor = if (isDuplicateBarcode) AlertRed else BorderDark,
-                        errorBorderColor = AlertRed,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (isDuplicateBarcode) {
-                    Text(
-                        text = "❌ Ya existe otro producto con este código de barras.",
-                        color = AlertRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = companyCode,
-                    onValueChange = { companyCode = it },
-                    enabled = canEditInfo,
-                    label = { Text("Código de empresa (opcional)", fontSize = 12.sp) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceDark,
-                        unfocusedContainerColor = SurfaceDark,
-                        focusedBorderColor = AccentLime,
-                        unfocusedBorderColor = BorderDark,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Nombre del producto
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (canEditInfo) name = it },
-                    enabled = canEditInfo,
-                    label = { Text("Nombre del Producto", fontSize = 12.sp) },
-                    isError = isDuplicateNameAndGramaje,
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = SurfaceDark,
-                        unfocusedContainerColor = SurfaceDark,
-                        focusedBorderColor = if (isDuplicateNameAndGramaje) AlertRed else AccentLime,
-                        unfocusedBorderColor = if (isDuplicateNameAndGramaje) AlertRed else BorderDark,
-                        errorBorderColor = AlertRed,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (isDuplicateNameAndGramaje) {
-                    val duplicateMsg = if (effectiveGramaje.isNotBlank()) {
-                        "❌ Ya existe otro producto registrado con el mismo nombre y gramaje/volumen ($cleanName $effectiveGramaje)."
-                    } else {
-                        "❌ Ya existe un producto con el nombre '$cleanName'. Ingresa el gramaje/volumen para diferenciarlo (ej: 500 ml, 2 L)."
-                    }
-                    Text(
-                        text = duplicateMsg,
-                        color = AlertRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                } else if (hasSameNameDifferentGramaje) {
-                    Text(
-                        text = "ℹ️ Se registrará como variante de presentación de '$cleanName' (${effectiveGramaje.ifBlank { "otra presentación" }}).",
-                        color = AccentLime,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Selección Dinámica de Gramaje / Volumen y Unidad de Medida
-                Text("Gramaje / Volumen & Unidad de Medida:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = gramajeQty,
-                        onValueChange = { if (canEditInfo) gramajeQty = it },
-                        enabled = canEditInfo,
-                        label = { Text("Cantidad / Gramaje", fontSize = 11.sp) },
-                        placeholder = { Text("500, 1.5, 250", fontSize = 11.sp, color = TextMuted) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceDark,
-                            unfocusedContainerColor = SurfaceDark,
-                            focusedBorderColor = AccentLime,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1.2f)
-                    )
-
-                    if (selectedUnit == "Otro") {
-                        OutlinedTextField(
-                            value = customUnitText,
-                            onValueChange = { if (canEditInfo) customUnitText = it },
-                            enabled = canEditInfo,
-                            label = { Text("Unidad", fontSize = 11.sp) },
-                            placeholder = { Text("pack, barra", fontSize = 11.sp, color = TextMuted) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SurfaceDark,
-                                unfocusedContainerColor = SurfaceDark,
-                                focusedBorderColor = AccentLime,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(0.9f)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Chips para selector de unidades de medida
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("ml", "L", "g", "kg", "u", "Otro").forEach { unitOpt ->
-                        FilterChip(
-                            selected = selectedUnit == unitOpt,
-                            onClick = { if (canEditInfo) selectedUnit = unitOpt },
-                            enabled = canEditInfo,
-                            label = { Text(unitOpt, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = SurfaceDark,
-                                labelColor = TextSecondary,
-                                selectedContainerColor = AccentLime,
-                                selectedLabelColor = Color.Black
-                            ),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (effectiveGramaje.isNotBlank()) {
-                    Text(
-                        text = "🏷️ Presentación resultante: $effectiveGramaje",
-                        color = AccentLime,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 2.dp, top = 4.dp)
-                    )
-                } else {
-                    Text(
-                        text = "⚠️ Obligatorio: Ingresa la cantidad/gramaje o selecciona 'u' (Unidad).",
-                        color = AlertRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(start = 2.dp, top = 4.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Categoría fija (Dropdown / Selector)
-                Text("Categoría:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf("Snack", "Bebidas", "Golosinas").forEach { cat ->
-                        FilterChip(
-                            selected = category.equals(cat, ignoreCase = true) || (cat == "Snack" && category.startsWith("Snack", ignoreCase = true)),
-                            onClick = { if (canEditInfo) category = cat },
-                            enabled = canEditInfo,
-                            label = { Text(cat, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = SurfaceDark,
-                                labelColor = TextSecondary,
-                                selectedContainerColor = AccentLime,
-                                selectedLabelColor = Color.Black
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Precios
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = price,
-                        onValueChange = { if (canEditInfo) price = it },
-                        enabled = canEditInfo,
-                        label = { Text("Precio Venta (Bs)", fontSize = 11.sp) },
-                        isError = isCostInvalid,
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceDark,
-                            unfocusedContainerColor = SurfaceDark,
-                            focusedBorderColor = if (isCostInvalid) AlertRed else AccentLime,
-                            unfocusedBorderColor = if (isCostInvalid) AlertRed else BorderDark,
-                            errorBorderColor = AlertRed,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedTextField(
-                        value = costPrice,
-                        onValueChange = { if (canEditInfo) costPrice = it },
-                        enabled = canEditInfo,
-                        label = { Text("Costo Compra (Bs)", fontSize = 11.sp) },
-                        isError = isCostInvalid,
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceDark,
-                            unfocusedContainerColor = SurfaceDark,
-                            focusedBorderColor = if (isCostInvalid) AlertRed else AccentLime,
-                            unfocusedBorderColor = if (isCostInvalid) AlertRed else BorderDark,
-                            errorBorderColor = AlertRed,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                if (isCostInvalid) {
-                    Text(
-                        text = "❌ El precio de venta ($parsedPrice Bs) debe ser mayor al costo de compra ($parsedCost Bs).",
-                        color = AlertRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Stock con soporte para Aumento Rápido (+X)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        OutlinedTextField(
-                            value = stockInput,
-                            onValueChange = { if (canEditStock) stockInput = it },
-                            enabled = canEditStock,
-                            label = { Text("Stock Actual (o +10)", fontSize = 11.sp) },
-                            placeholder = { Text("Ej: 40 o +10", fontSize = 11.sp, color = TextMuted) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = SurfaceDark,
-                                unfocusedContainerColor = SurfaceDark,
-                                focusedBorderColor = AccentLime,
-                                unfocusedBorderColor = BorderDark,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (stockInput.trim().startsWith("+") || stockInput.trim().contains("+")) {
-                            Text(
-                                text = "⚡ Stock resultante: $calculatedStock u.",
-                                color = AccentLime,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = minStock,
-                        onValueChange = { if (canEditStock) minStock = it },
-                        enabled = canEditStock,
-                        label = { Text("Alerta Stock Mínimo", fontSize = 11.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = SurfaceDark,
-                            unfocusedContainerColor = SurfaceDark,
-                            focusedBorderColor = AccentLime,
-                            unfocusedBorderColor = BorderDark,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Botones rápidos para sumar stock
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Suma rápida:", color = TextMuted, fontSize = 10.sp)
-                    listOf(5, 10, 20, 50).forEach { delta ->
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = SurfaceDark,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    if (canEditStock) {
-                                        val currentNum = stockInput.removePrefix("+").toIntOrNull() ?: baseStock
-                                        stockInput = (currentNum + delta).toString()
-                                    }
-                                },
-                                enabled = canEditStock,
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                modifier = Modifier.height(24.dp)
-                            ) {
-                                Text("+$delta", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        BoxWithConstraints(Modifier.padding(10.dp), contentAlignment = Alignment.Center) {
+            val alturaDisponible = maxHeight
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = CardDark,
+                border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark),
+                modifier = Modifier
+                    .widthIn(max = 640.dp).fillMaxWidth()
+                    .heightIn(max = alturaDisponible)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.key == Key.Enter && keyEvent.type == KeyEventType.KeyDown) {
+                            if (canSave && !isSaving) {
+                                performSave()
+                                return@onPreviewKeyEvent true
                             }
                         }
+                        false
                     }
-                }
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    // Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (initialProduct == null) "📦 Nuevo Producto al Catálogo" else "✏️ Editar Producto",
+                            color = TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                            Icon(imageVector = Icons.Default.Close, contentDescription = "Cerrar", tint = TextSecondary)
+                        }
+                    }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                // Botones Guardar / Eliminar
-                if (!saveError.isNullOrBlank()) {
-                    Text(saveError, color = AlertRed, fontSize = 12.sp)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (canDelete) {
+                    val scrollFormulario = rememberScrollState()
+                    Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(end = 10.dp).verticalScroll(scrollFormulario)) {
+                            if (!canEditInfo || !canEditStock) {
+                                Surface(
+                                    color = WarningYellow.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, WarningYellow),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                                ) {
+                                    val msg = when {
+                                        !canEditInfo && canEditStock -> "🔒 Modo Solo Stock: El Administrador deshabilitó editar datos/precios; solo puedes ajustar el stock."
+                                        canEditInfo && !canEditStock -> "🔒 Stock Bloqueado: El Administrador deshabilitó modificar el stock."
+                                        else -> "🔒 Solo Lectura: El Administrador restringió la edición de este producto."
+                                    }
+                                    Text(
+                                        text = msg,
+                                        color = WarningYellow,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
+                            }
+
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Column(Modifier.weight(1f).widthIn(min = 195.dp)) {
+                                    // Código de Barras (Editable)
+                                    OutlinedTextField(
+                                        value = barcode,
+                                        onValueChange = { if (canEditInfo) barcode = it },
+                                        enabled = canEditInfo,
+                                        label = { Text("Código de Barras", fontSize = 12.sp) },
+                                        isError = isDuplicateBarcode,
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = SurfaceDark,
+                                            unfocusedContainerColor = SurfaceDark,
+                                            focusedBorderColor = if (isDuplicateBarcode) AlertRed else AccentLime,
+                                            unfocusedBorderColor = if (isDuplicateBarcode) AlertRed else BorderDark,
+                                            errorBorderColor = AlertRed,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (isDuplicateBarcode) {
+                                        Text(
+                                            text = "❌ Ya existe otro producto con este código de barras.",
+                                            color = AlertRed,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f).widthIn(min = 195.dp)) {
+                                    OutlinedTextField(
+                                        value = companyCode,
+                                        onValueChange = { companyCode = it },
+                                        enabled = canEditInfo,
+                                        label = { Text("Código de empresa (opcional)", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = SurfaceDark,
+                                            unfocusedContainerColor = SurfaceDark,
+                                            focusedBorderColor = AccentLime,
+                                            unfocusedBorderColor = BorderDark,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Nombre del producto
+                            OutlinedTextField(
+                                value = name,
+                                onValueChange = { if (canEditInfo) name = it },
+                                enabled = canEditInfo,
+                                label = { Text("Nombre del Producto", fontSize = 12.sp) },
+                                isError = isDuplicateNameAndGramaje,
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = SurfaceDark,
+                                    unfocusedContainerColor = SurfaceDark,
+                                    focusedBorderColor = if (isDuplicateNameAndGramaje) AlertRed else AccentLime,
+                                    unfocusedBorderColor = if (isDuplicateNameAndGramaje) AlertRed else BorderDark,
+                                    errorBorderColor = AlertRed,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary
+                                ),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (isDuplicateNameAndGramaje) {
+                                val duplicateMsg = if (effectiveGramaje.isNotBlank()) {
+                                    "❌ Ya existe otro producto registrado con el mismo nombre y gramaje/volumen ($cleanName $effectiveGramaje)."
+                                } else {
+                                    "❌ Ya existe un producto con el nombre '$cleanName'. Ingresa el gramaje/volumen para diferenciarlo (ej: 500 ml, 2 L)."
+                                }
+                                Text(
+                                    text = duplicateMsg,
+                                    color = AlertRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                )
+                            } else if (hasSameNameDifferentGramaje) {
+                                Text(
+                                    text = "ℹ️ Se registrará como variante de presentación de '$cleanName' (${effectiveGramaje.ifBlank { "otra presentación" }}).",
+                                    color = AccentLime,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Selección Dinámica de Gramaje / Volumen y Unidad de Medida
+                            Text("Gramaje / Volumen & Unidad de Medida:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = gramajeQty,
+                                    onValueChange = { if (canEditInfo) gramajeQty = it },
+                                    enabled = canEditInfo,
+                                    label = { Text("Cantidad / Gramaje", fontSize = 11.sp) },
+                                    placeholder = { Text("500, 1.5, 250", fontSize = 11.sp, color = TextMuted) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = SurfaceDark,
+                                        unfocusedContainerColor = SurfaceDark,
+                                        focusedBorderColor = AccentLime,
+                                        unfocusedBorderColor = BorderDark,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1.2f)
+                                )
+
+                                if (selectedUnit == "Otro") {
+                                    OutlinedTextField(
+                                        value = customUnitText,
+                                        onValueChange = { if (canEditInfo) customUnitText = it },
+                                        enabled = canEditInfo,
+                                        label = { Text("Unidad", fontSize = 11.sp) },
+                                        placeholder = { Text("pack, barra", fontSize = 11.sp, color = TextMuted) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = SurfaceDark,
+                                            unfocusedContainerColor = SurfaceDark,
+                                            focusedBorderColor = AccentLime,
+                                            unfocusedBorderColor = BorderDark,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(0.9f)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // Chips para selector de unidades de medida
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                listOf("ml", "L", "g", "kg", "u", "Otro").forEach { unitOpt ->
+                                    FilterChip(
+                                        selected = selectedUnit == unitOpt,
+                                        onClick = { if (canEditInfo) selectedUnit = unitOpt },
+                                        enabled = canEditInfo,
+                                        label = { Text(unitOpt, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = SurfaceDark,
+                                            labelColor = TextSecondary,
+                                            selectedContainerColor = AccentLime,
+                                            selectedLabelColor = Color.Black
+                                        ),
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            if (effectiveGramaje.isNotBlank()) {
+                                Text(
+                                    text = "🏷️ Presentación resultante: $effectiveGramaje",
+                                    color = AccentLime,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(start = 2.dp, top = 4.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "⚠️ Obligatorio: Ingresa la cantidad/gramaje o selecciona 'u' (Unidad).",
+                                    color = AlertRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 2.dp, top = 4.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Categoría fija (Dropdown / Selector)
+                            Text("Categoría:", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Snack", "Bebidas", "Golosinas").forEach { cat ->
+                                    FilterChip(
+                                        selected = category.equals(cat, ignoreCase = true) || (cat == "Snack" && category.startsWith("Snack", ignoreCase = true)),
+                                        onClick = { if (canEditInfo) category = cat },
+                                        enabled = canEditInfo,
+                                        label = { Text(cat, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = SurfaceDark,
+                                            labelColor = TextSecondary,
+                                            selectedContainerColor = AccentLime,
+                                            selectedLabelColor = Color.Black
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Precios
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = price,
+                                    onValueChange = { if (canEditInfo) price = it },
+                                    enabled = canEditInfo,
+                                    label = { Text("Precio Venta (Bs)", fontSize = 11.sp) },
+                                    isError = isCostInvalid,
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = SurfaceDark,
+                                        unfocusedContainerColor = SurfaceDark,
+                                        focusedBorderColor = if (isCostInvalid) AlertRed else AccentLime,
+                                        unfocusedBorderColor = if (isCostInvalid) AlertRed else BorderDark,
+                                        errorBorderColor = AlertRed,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                OutlinedTextField(
+                                    value = costPrice,
+                                    onValueChange = { if (canEditInfo) costPrice = it },
+                                    enabled = canEditInfo,
+                                    label = { Text("Costo Compra (Bs)", fontSize = 11.sp) },
+                                    isError = isCostInvalid,
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = SurfaceDark,
+                                        unfocusedContainerColor = SurfaceDark,
+                                        focusedBorderColor = if (isCostInvalid) AlertRed else AccentLime,
+                                        unfocusedBorderColor = if (isCostInvalid) AlertRed else BorderDark,
+                                        errorBorderColor = AlertRed,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (isCostInvalid) {
+                                Text(
+                                    text = "❌ El precio de venta ($parsedPrice Bs) debe ser mayor al costo de compra ($parsedCost Bs).",
+                                    color = AlertRed,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Stock con soporte para Aumento Rápido (+X)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    OutlinedTextField(
+                                        value = stockInput,
+                                        onValueChange = { if (canEditStock) stockInput = it },
+                                        enabled = canEditStock,
+                                        label = { Text("Stock Actual (o +10)", fontSize = 11.sp) },
+                                        placeholder = { Text("Ej: 40 o +10", fontSize = 11.sp, color = TextMuted) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = SurfaceDark,
+                                            unfocusedContainerColor = SurfaceDark,
+                                            focusedBorderColor = AccentLime,
+                                            unfocusedBorderColor = BorderDark,
+                                            focusedTextColor = TextPrimary,
+                                            unfocusedTextColor = TextPrimary
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    if (stockInput.trim().startsWith("+") || stockInput.trim().contains("+")) {
+                                        Text(
+                                            text = "⚡ Stock resultante: $calculatedStock u.",
+                                            color = AccentLime,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = minStock,
+                                    onValueChange = { if (canEditStock) minStock = it },
+                                    enabled = canEditStock,
+                                    label = { Text("Alerta Stock Mínimo", fontSize = 11.sp) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = SurfaceDark,
+                                        unfocusedContainerColor = SurfaceDark,
+                                        focusedBorderColor = AccentLime,
+                                        unfocusedBorderColor = BorderDark,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            // Botones rápidos para sumar stock
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Suma rápida:", color = TextMuted, fontSize = 10.sp)
+                                listOf(5, 10, 20, 50).forEach { delta ->
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = SurfaceDark,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, BorderDark)
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                if (canEditStock) {
+                                                    val currentNum = stockInput.removePrefix("+").toIntOrNull() ?: baseStock
+                                                    stockInput = (currentNum + delta).toString()
+                                                }
+                                            },
+                                            enabled = canEditStock,
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(24.dp)
+                                        ) {
+                                            Text("+$delta", color = AccentLime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalScrollbar(
+                            modifier = Modifier.align(Alignment.CenterEnd).matchParentSize().wrapContentWidth(Alignment.End),
+                            adapter = rememberScrollbarAdapter(scrollFormulario),
+                            style = defaultScrollbarStyle().copy(
+                                unhoverColor = TextSecondary.copy(alpha = 0.60f),
+                                hoverColor = AccentLime
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Botones Guardar / Eliminar
+                    if (!saveError.isNullOrBlank()) {
+                        Text(saveError, color = AlertRed, fontSize = 12.sp)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (canDelete) {
+                            Button(
+                                onClick = { onDeleteProduct(initialProduct!!.barcode) },
+                                enabled = !isSaving,
+                                colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Eliminar", fontSize = 12.sp)
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+
                         Button(
-                            onClick = { onDeleteProduct(initialProduct!!.barcode) },
-                            enabled = !isSaving,
-                            colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = Color.White),
+                            onClick = performSave,
+                            enabled = canSave && !isSaving,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentLime,
+                                contentColor = Color.Black,
+                                disabledContainerColor = SurfaceDark,
+                                disabledContentColor = TextMuted
+                            ),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Eliminar", fontSize = 12.sp)
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.width(10.dp))
-                    }
-
-                    Button(
-                        onClick = performSave,
-                        enabled = canSave && !isSaving,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentLime,
-                            contentColor = Color.Black,
-                            disabledContainerColor = SurfaceDark,
-                            disabledContentColor = TextMuted
-                        ),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Guardando...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Guardar Producto", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            if (isSaving) {
+                                CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Guardando...", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(imageVector = Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Guardar", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

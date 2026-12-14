@@ -10,11 +10,45 @@ internal fun formatoAuditoria(patron: String) = SimpleDateFormat(patron, Locale.
     timeZone = TimeZone.getTimeZone("America/La_Paz")
 }
 
+internal val camposCodigoProducto = setOf("codigo_barras", "codigo_empresa")
+private val camposAuditables = linkedMapOf(
+    "codigo_barras" to "Código de barras",
+    "codigo_empresa" to "Código de empresa",
+    "nombre" to "Nombre",
+    "gramaje" to "Presentación",
+    "categoria" to "Categoría",
+    "precio_unitario" to "Precio de venta (Bs)",
+    "costo_compra" to "Costo de compra (Bs)",
+    "stock_minimo_alerta" to "Alerta de stock mínimo",
+    "unidad_medida" to "Unidad",
+    "activo" to "Activo"
+)
+
+internal fun cambiosProducto(anterior: Map<String, Any?>, actual: Map<String, Any?>): Map<String, Map<String, String>> {
+    fun texto(valor: Any?) = when (valor) {
+        is Number -> valor.toDouble().toString().removeSuffix(".0")
+        is Boolean -> if (valor) "Sí" else "No"
+        else -> valor?.toString().orEmpty()
+    }
+    return buildMap {
+        for (campo in camposAuditables.keys) {
+            if (campo !in actual) continue
+            val previo = texto(anterior[campo])
+            val nuevo = texto(actual[campo])
+            if (previo != nuevo) put(campo, mapOf("anterior" to previo, "nuevo" to nuevo))
+        }
+    }
+}
+
 internal val AuditoriaEvento.esEntrada: Boolean get() = accion == "ENTRADA" || accion == "RESTOCK"
 internal val AuditoriaEvento.esSalidaVenta: Boolean
     get() = accion == "VENTA_DESCUENTO" || accion == "DESCUENTO_STOCK" || accion == "VENTA"
 internal val AuditoriaEvento.esAlertaStock: Boolean
     get() = esSalidaVenta && stockAnterior == 5L && stockActual == 4L
+internal val AuditoriaEvento.esCambioCodigo: Boolean
+    get() = accion == "MIGRACION_CODIGO" || camposModificados.any { it in camposCodigoProducto }
+internal val AuditoriaEvento.esEdicionProducto: Boolean
+    get() = accion in setOf("EDICION", "MODIFICACION") || camposModificados.any { it !in camposCodigoProducto }
 
 internal data class FiltrosMovimientos(
     val producto: String = "",
@@ -26,6 +60,7 @@ internal data class FiltrosMovimientos(
     fun incluye(evento: AuditoriaEvento): Boolean {
         if (producto.isNotBlank() &&
             !evento.codigoProducto.contains(producto, ignoreCase = true) &&
+            evento.codigosRelacionados.none { it.contains(producto, ignoreCase = true) } &&
             !evento.elemento.contains(producto, ignoreCase = true)) return false
         if (responsable.isNotBlank() &&
             !evento.usuarioNombre.contains(responsable, ignoreCase = true) &&
@@ -35,9 +70,13 @@ internal data class FiltrosMovimientos(
         if ((desde != null || hastaExclusivo != null) && evento.timestamp <= 0L) return false
         return when (tipo) {
             "ENTRADAS" -> evento.esEntrada
+            "ALTAS" -> evento.accion == "CREACION"
             "VENTAS" -> evento.esSalidaVenta || evento.accion == "REGISTRO_VENTA" && evento.tipo == TipoAuditoriaEvento.VENTA
             "UMBRAL" -> evento.esAlertaStock
-            "AJUSTES" -> evento.accion == "AJUSTE_STOCK" || evento.accion == "DEVOLUCION_STOCK"
+            "EDICIONES" -> evento.esEdicionProducto
+            "CODIGOS" -> evento.esCambioCodigo
+            "AJUSTES" -> evento.accion in setOf("AJUSTE_STOCK", "DEVOLUCION_STOCK") ||
+                evento.accion == "MIGRACION_CODIGO" && evento.stockAnterior != evento.stockActual
             "ANULACIONES" -> evento.tipo == TipoAuditoriaEvento.ELIMINACION
             else -> true
         }
@@ -50,6 +89,14 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
     val id = texto("id").ifBlank { snap.key.orEmpty() }
     val accion = texto("tipo_operacion").uppercase(Locale.ROOT)
     val codigo = texto("codigo_barras")
+    val cambios = snap.child("cambios")
+    val campos = camposAuditables.keys.filter { cambios.hasChild(it) }.toSet()
+    val detalleOriginal = texto("detalles")
+    val codigos = camposCodigoProducto.flatMap { campo ->
+        cambios.child(campo).children.mapNotNull { it.getValue(String::class.java) }
+    } + if (accion == "MIGRACION_CODIGO" && !cambios.exists()) {
+        Regex("Código (?:migrado de )?(\\S+) (?:a|→) (\\S+)").find(detalleOriginal)?.groupValues?.drop(1).orEmpty()
+    } else emptyList()
     val categoria = texto("categoria").takeUnless { it == "General" }.orEmpty()
     val precioAnterior = numero("precio_anterior")
     val precioNuevo = numero("precio_nuevo")
@@ -59,6 +106,9 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
         "ENTRADA", "RESTOCK" -> TipoAuditoriaEvento.PRODUCTO to "Entrada de mercancía"
         "VENTA", "VENTA_DESCUENTO", "DESCUENTO_STOCK" -> TipoAuditoriaEvento.VENTA to "Venta de producto"
         "CREACION" -> TipoAuditoriaEvento.PRODUCTO to "Producto creado"
+        "MIGRACION_CODIGO" -> TipoAuditoriaEvento.MODIFICACION to
+            if (campos == setOf("codigo_empresa")) "Código de empresa cambiado" else "Cambio de código"
+        "EDICION", "MODIFICACION" -> TipoAuditoriaEvento.MODIFICACION to "Producto editado"
         "ELIMINACION" -> TipoAuditoriaEvento.ELIMINACION to "Producto eliminado"
         "DEVOLUCION_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Devolución al inventario"
         "AJUSTE_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Ajuste de inventario"
@@ -69,8 +119,8 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
     val timestamp = (snap.child("timestamp").value as? Number)?.toLong()?.takeIf { it > 0 }
         ?: timestampLegado(id, fecha)
     val detalles = listOfNotNull(
-        texto("detalles").takeIf { it.isNotBlank() },
-        if (cambiaPrecio) "Precio $precioAnterior → $precioNuevo Bs" else null,
+        detalleOriginal.takeIf { it.isNotBlank() },
+        if (cambiaPrecio && "precio_unitario" !in campos) "Precio $precioAnterior → $precioNuevo Bs" else null,
         numero("costo_unitario")?.let { "Costo unitario $it Bs" },
         numero("precio_unitario")?.let { "Precio unitario $it Bs" },
         numero("importe")?.let { "Total del producto $it Bs" },
@@ -78,6 +128,11 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
         categoria.takeIf { it.isNotBlank() },
         codigo.takeIf { it.isNotBlank() }?.let { "Código $it" }
     ).joinToString(" · ")
+    val detalleCampos = campos.map { campo ->
+        fun valor(lado: String) = cambios.child(campo).child(lado).getValue(String::class.java).orEmpty()
+            .ifBlank { "Sin valor" }
+        "${camposAuditables.getValue(campo)}  ${valor("anterior")} → ${valor("nuevo")}"
+    }
     val evento = AuditoriaEvento(
         id = id,
         tipo = tipo,
@@ -95,9 +150,11 @@ internal fun leerAuditoriaProducto(snap: DataSnapshot, timestampLegado: (String,
         stockActual = (snap.child("stock_nuevo").value as? Number)?.toLong(),
         accion = accion,
         referencia = texto("referencia"),
-        detalles = detalles,
+        detalles = (listOf(detalles) + detalleCampos).filter { it.isNotBlank() }.joinToString("\n"),
         codigoProducto = codigo,
-        usuarioId = texto("usuario_id")
+        usuarioId = texto("usuario_id"),
+        codigosRelacionados = codigos.filter { it.isNotBlank() },
+        camposModificados = campos
     )
     return if (evento.esAlertaStock) evento.copy(tituloBadge = "Alerta de stock · Venta 5 → 4") else evento
 }

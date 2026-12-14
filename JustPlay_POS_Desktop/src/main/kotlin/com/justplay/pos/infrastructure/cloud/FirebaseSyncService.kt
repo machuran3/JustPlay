@@ -638,6 +638,7 @@ class FirebaseSyncService(
                         "importe" to lineas.takeIf { it.isNotEmpty() }?.sumOf { it.subtotal },
                         "usuario_rol" to "POS Desktop",
                         "dispositivo_modelo" to securityService?.identity?.pcName,
+                        "terminal_id" to securityService?.identity?.deviceId,
                         "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
                         "fecha_venta" to venta?.dateTime,
                         "timestamp" to ahora.time,

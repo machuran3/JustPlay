@@ -73,7 +73,14 @@ class FirebaseInventoryTest {
     }
 
     @Test
-    fun failedPublicationLeavesAnAuditableSaleAndRetryDoesNotDeductAgain() = runBlocking {
+    fun failedPublicationLeavesAnAuditableSaleAndRetryDoesNotDeductAgain() =
+        comprobarVentaConReintento("María", "1234abcd")
+
+    @Test
+    fun saleWithoutEmployeeIdIsRecordedUnderTheTerminal() =
+        comprobarVentaConReintento("Caja norte", null)
+
+    private fun comprobarVentaConReintento(responsable: String, empleadoId: String?) = runBlocking {
         val audit = AtomicReference("null")
         val product = AtomicReference("""{"stock_actual":5}""")
         val deductions = AtomicInteger()
@@ -137,7 +144,7 @@ class FirebaseInventoryTest {
             val servicio = FirebaseSyncService("http://127.0.0.1:${server.address.port}")
             val venta = SaleTransaction(
                 id, "11/12/2026 09:30", listOf(CartItem(Product("A", "Agua", unitPrice = 5.0), 1)),
-                5.0, PaymentMethod.EFECTIVO, operatorName = "María", operatorId = "1234abcd"
+                5.0, PaymentMethod.EFECTIVO, operatorName = responsable, operatorId = empleadoId
             )
             assertFalse(servicio.syncSale(venta))
             assertTrue(JsonParser.parseString(audit.get()).asJsonObject["pendienteInventario"].asBoolean)
@@ -147,7 +154,7 @@ class FirebaseInventoryTest {
             assertEquals(5, movimientoAuditado.get()["stock_anterior"].asInt)
             assertEquals(4, movimientoAuditado.get()["stock_nuevo"].asInt)
             assertEquals(venta.operatorName, movimientoAuditado.get()["usuario_nombre"].asString)
-            assertEquals(venta.operatorId, movimientoAuditado.get()["usuario_id"].asString)
+            assertEquals(venta.operatorId, movimientoAuditado.get()["usuario_id"]?.asString)
             assertEquals(1, movimientoAuditado.get()["cantidad"].asInt)
             assertEquals(5.0, movimientoAuditado.get()["precio_unitario"].asDouble)
             assertEquals(5.0, movimientoAuditado.get()["importe"].asDouble)

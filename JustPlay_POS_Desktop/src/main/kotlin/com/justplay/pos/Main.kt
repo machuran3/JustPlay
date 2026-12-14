@@ -100,17 +100,6 @@ fun main() = application {
         )
     }
 
-    var accionConOperador by remember { mutableStateOf<(() -> Unit)?>(null) }
-    fun conOperador(accion: () -> Unit) {
-        val actual = deviceSecurityService.operador.value
-        if (actual == null || actual.vetado) {
-            accionConOperador = accion
-            elegirOperador = true
-        } else {
-            accion()
-        }
-    }
-
     // Inicializar catálogo local y sincronización
     LaunchedEffect(Unit) {
         productCatalogService.initialize()
@@ -140,11 +129,7 @@ fun main() = application {
                         if (state.selectedRoomForDetail != null || state.isProductManagerOpen || state.isReservationDialogOpen || state.isAssignReservationDialogOpen) {
                             return@Window false
                         }
-                        if (state.currentTab == "POS" && state.cartItems.isNotEmpty()) {
-                            conOperador(viewModel::onEnterKeyPressed)
-                        } else {
-                            viewModel.onEnterKeyPressed()
-                        }
+                        viewModel.onEnterKeyPressed()
                         return@Window true
                     }
                 }
@@ -322,7 +307,7 @@ fun main() = application {
                                         onQuantityChange = { barcode, q -> viewModel.onUpdateCartQuantity(barcode, q) },
                                         onRemoveItem = { barcode -> viewModel.onRemoveCartItem(barcode) },
                                         onClearCart = { viewModel.onClearCart() },
-                                        onCheckoutClick = { focusManager.clearFocus(); conOperador { viewModel.openPaymentDialog() } }
+                                        onCheckoutClick = { focusManager.clearFocus(); viewModel.openPaymentDialog() }
                                     )
                                 }
                             }
@@ -482,46 +467,40 @@ fun main() = application {
                         qrValidationStatusMessage = state.roomQrValidationStatusMessage,
                         verifiedReceiptUrl = state.roomQrComprobanteUrl,
                         onRequestQrValidation = { client, phone, movie, dur, price, method, efec, qr, ords ->
-                            val solicitar = {
-                                viewModel.requestRoomQrValidation(
-                                    room = state.selectedRoomForDetail!!,
-                                    client = client,
-                                    phone = phone,
-                                    gameOrMovie = movie,
-                                    durationMin = dur,
-                                    totalAmount = price + ords.sumOf { it.subtotal },
-                                    montoEfectivo = efec,
-                                    montoQR = qr,
-                                    metodoPago = method,
-                                    pedidos = ords
-                                )
-                            }
-                            if (ords.isEmpty()) solicitar() else conOperador(solicitar)
+                            viewModel.requestRoomQrValidation(
+                                room = state.selectedRoomForDetail!!,
+                                client = client,
+                                phone = phone,
+                                gameOrMovie = movie,
+                                durationMin = dur,
+                                totalAmount = price + ords.sumOf { it.subtotal },
+                                montoEfectivo = efec,
+                                montoQR = qr,
+                                metodoPago = method,
+                                pedidos = ords
+                            )
                         },
                         onCancelQrValidation = { viewModel.cancelRoomQrValidation() },
                         onPickReceiptPhotos = { viewModel.pickAndAttachRoomPhotos() },
                         onUpdateReceiptPhotos = { viewModel.updateRoomReceiptUrl(it) },
                         onPickActiveRoomPhotos = { roomId -> viewModel.pickAndAttachPhotosToActiveRoom(roomId) },
                         onUpdateActiveRoomPhotos = { roomId, newStr -> viewModel.updateActiveRoomComprobante(roomId, newStr) },
-                        onAddProduct = { producto -> conOperador { viewModel.addProductToOpenRoom(producto, 1) } },
-                        onRemoveProduct = { producto -> conOperador { viewModel.removeProductFromOpenRoom(producto) } },
+                        onAddProduct = { viewModel.addProductToOpenRoom(it, 1) },
+                        onRemoveProduct = viewModel::removeProductFromOpenRoom,
                         onAddTime = { viewModel.confirmAddTime(state.selectedRoomForDetail!!.id, it) },
                         onClearRoom = { viewModel.clearRoom(state.selectedRoomForDetail!!) },
                         onConfirmStart = { client, phone, gameOrMovie, duration, price, method, pedidos, receipt ->
-                            val iniciar = {
-                                viewModel.confirmStartRoom(
-                                    client = client,
-                                    phone = phone,
-                                    gameOrMovie = gameOrMovie,
-                                    durationMin = duration,
-                                    price = price,
-                                    paymentMethod = method,
-                                    pedidos = pedidos,
-                                    receiptImageUrl = receipt,
-                                    associatedReservationId = state.prefillReservationForRoom?.idFirebase
-                                )
-                            }
-                            if (pedidos.isEmpty()) iniciar() else conOperador(iniciar)
+                            viewModel.confirmStartRoom(
+                                client = client,
+                                phone = phone,
+                                gameOrMovie = gameOrMovie,
+                                durationMin = duration,
+                                price = price,
+                                paymentMethod = method,
+                                pedidos = pedidos,
+                                receiptImageUrl = receipt,
+                                associatedReservationId = state.prefillReservationForRoom?.idFirebase
+                            )
                         },
                         onUpdateActiveRoomSession = { client, phone, movie, price, extraMins, method ->
                             viewModel.updateActiveRoomSession(state.selectedRoomForDetail!!.id, client, phone, movie, price, extraMins, method)
@@ -611,16 +590,8 @@ fun main() = application {
                     SeleccionarOperadorDialog(
                         operadorActual = operador?.id.orEmpty(),
                         onSeleccion = deviceSecurityService::seleccionarOperador,
-                        onGuardado = {
-                            val accion = accionConOperador
-                            accionConOperador = null
-                            elegirOperador = false
-                            if (accion != null && deviceSecurityService.operador.value?.vetado == false) accion()
-                        },
-                        onCerrar = {
-                            accionConOperador = null
-                            elegirOperador = false
-                        }
+                        onGuardado = { elegirOperador = false },
+                        onCerrar = { elegirOperador = false }
                     )
                 } else if (operador?.vetado == true) {
                     val personal = requireNotNull(operador)

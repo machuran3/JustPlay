@@ -109,15 +109,21 @@ internal fun DatabaseReference.migrarCodigoProducto(
 }
 
 internal data class SalidaInventario(
-    val codigo: String, val nombre: String, val anterior: Long, val actual: Long
+    val codigo: String,
+    val nombre: String,
+    val anterior: Long,
+    val actual: Long,
+    val importe: Double? = null,
+    val precioUnitario: Double? = null
 )
 
 internal fun auditoriaSalidas(
-    salidas: List<SalidaInventario>, context: Context, referencia: String, origen: String
+    salidas: List<SalidaInventario>, context: Context, referencia: String, origen: String,
+    responsable: String = PresenciaManager.obtenerNombreUsuario(context)
 ): Map<String, Any> {
     val ahora = java.util.Date()
     val fecha = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora)
-    val usuario = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Empleado" }
+    val usuario = responsable.ifBlank { "Empleado" }
     return salidas.associate { salida ->
         val id = java.util.UUID.randomUUID().toString()
         "auditoria_productos/$id" to mapOf(
@@ -128,19 +134,25 @@ internal fun auditoriaSalidas(
             "stock_anterior" to salida.anterior,
             "stock_nuevo" to salida.actual,
             "usuario_nombre" to usuario,
+            "usuario_id" to PresenciaManager.obtenerOCrearUsuarioId(context),
+            "cantidad" to salida.anterior - salida.actual,
             "usuario_rol" to "Empleado",
             "dispositivo_modelo" to DeviceInfoProvider.getDeviceModel(),
             "fecha_hora" to fecha,
             "timestamp" to ahora.time,
             "referencia" to referencia,
             "detalles" to origen
-        )
+        ) + buildMap<String, Any> {
+            salida.importe?.takeIf { it.isFinite() }?.let { put("importe", it) }
+            salida.precioUnitario?.takeIf { it.isFinite() }?.let { put("precio_unitario", it) }
+            if (salida.anterior == 5L && salida.actual == 4L) put("alerta_umbral", "STOCK_5_A_4")
+        }
     }
 }
 
 internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTerminar: (List<SalidaInventario>?) -> Unit) {
-    val cantidades = pedidos.filter { it.barcode.isNotBlank() }
-        .groupBy { it.barcode }.mapValues { (_, lineas) -> lineas.sumOf { it.cantidad.toLong() } }
+    val lineasPorProducto = pedidos.filter { it.barcode.isNotBlank() }.groupBy { it.barcode }
+    val cantidades = lineasPorProducto.mapValues { (_, lineas) -> lineas.sumOf { it.cantidad.toLong() } }
     if (cantidades.isEmpty()) {
         alTerminar(emptyList())
         return
@@ -175,9 +187,10 @@ internal fun DatabaseReference.descontarPedidos(pedidos: List<Pedido>, alTermina
             val salidas = cantidades.map { (codigo, cantidad) ->
                 val producto = snapshot.child(codigo)
                 val actual = requireNotNull(producto.child("stock_actual").getValue(Long::class.java))
-                val nombre = producto.child("nombre").getValue(String::class.java)
-                    ?: pedidos.first { it.barcode == codigo }.nombre
-                SalidaInventario(codigo, nombre, actual + cantidad, actual)
+                val lineas = lineasPorProducto.getValue(codigo)
+                val nombre = producto.child("nombre").getValue(String::class.java) ?: lineas.first().nombre
+                val precioUnitario = lineas.map { it.precioUnidad }.distinct().singleOrNull()
+                SalidaInventario(codigo, nombre, actual + cantidad, actual, lineas.sumOf { it.subtotal() }, precioUnitario)
             }
             alTerminar(salidas)
         }

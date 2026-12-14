@@ -116,6 +116,7 @@ class FirebaseSyncService(
                 "montoEfectivo" to actualCash,
                 "montoQR" to actualQR,
                 "creadoPor" to sale.operatorName,
+                "creadoPorId" to sale.operatorId,
                 "dispositivo" to securityService?.identity?.deviceId,
                 "comprobanteUri" to sale.receiptImageUrl,
                 "eliminado" to false,
@@ -141,7 +142,7 @@ class FirebaseSyncService(
             if (!legacyRecorded) {
                 val amounts = sale.items.groupBy { it.product.barcode }
                     .mapValues { (_, items) -> items.sumOf { it.quantity } }
-                check(adjustStockAudited(amounts, sale.id, sale.operatorName, "Venta POS", exigirAuditoria = true) != null) {
+                check(adjustStockAudited(amounts, sale.id, sale.operatorName, "Venta POS", venta = sale) != null) {
                     "No se pudo confirmar el inventario para ${sale.id}"
                 }
             }
@@ -471,8 +472,32 @@ class FirebaseSyncService(
                 return@withContext false
             }
 
+            val url = "$baseUrl/productos_catalogo/$barcode.json"
+            val lectura = Request.Builder().url(url).header("X-Firebase-ETag", "true").get().build()
+            val (etag, entradas) = client.newCall(lectura).execute().use { response ->
+                if (!response.isSuccessful) return@withContext false
+                val revision = response.header("ETag") ?: return@withContext false
+                val producto = gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                revision to producto?.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonObject("entradas_inventario")
+            }
+            if (entradas != null) {
+                val archivo = Request.Builder().url("$baseUrl/entradas_inventario.json").get().build()
+                val archivadas = client.newCall(archivo).execute().use { response ->
+                    if (!response.isSuccessful) return@withContext false
+                    gson.fromJson(response.body?.string(), com.google.gson.JsonElement::class.java)
+                        ?.takeIf { it.isJsonObject }?.asJsonObject ?: return@withContext false
+                }
+                val faltaArchivar = entradas.entrySet().any { (id, entrada) ->
+                    val archivada = archivadas.getAsJsonObject(id)
+                    archivada == null || entrada.asJsonObject.entrySet().any { (campo, valor) ->
+                        campo != "timestamp" && archivada.get(campo) != valor
+                    }
+                }
+                if (faltaArchivar) return@withContext false
+            }
             val request = Request.Builder()
-                .url("$baseUrl/productos_catalogo/$barcode.json")
+                .url(url)
+                .header("if-match", etag)
                 .delete()
                 .build()
 
@@ -543,10 +568,11 @@ class FirebaseSyncService(
         adjustStockAudited(amounts, movementId, securityService?.auditActor() ?: "POS Desktop", "Movimiento de sala")
 
     private suspend fun adjustStockAudited(
-        amounts: Map<String, Int>, movementId: String, actor: String, origen: String, exigirAuditoria: Boolean = false
+        amounts: Map<String, Int>, movementId: String, actor: String, origen: String, venta: SaleTransaction? = null
     ): Map<String, Int>? = withContext(Dispatchers.IO) {
             if (amounts.isEmpty()) return@withContext emptyMap()
             securityService?.validateAuthGuard("/productos_catalogo")
+            val lineasPorProducto = venta?.items.orEmpty().groupBy { it.product.barcode }
             val single = amounts.keys.singleOrNull()
             val url = if (single == null) "$baseUrl/productos_catalogo.json"
                 else "$baseUrl/productos_catalogo/$single.json"
@@ -583,6 +609,7 @@ class FirebaseSyncService(
                     stockByBarcode[barcode] = updated.toInt()
                     product.addProperty("stock_actual", updated)
                     val ahora = java.util.Date()
+                    val lineas = lineasPorProducto[barcode].orEmpty()
                     val evento = gson.toJsonTree(mapOf(
                         "id" to auditId,
                         "tipo_operacion" to if (quantity < 0) "DEVOLUCION_STOCK" else "VENTA_DESCUENTO",
@@ -591,9 +618,15 @@ class FirebaseSyncService(
                         "stock_anterior" to stock,
                         "stock_nuevo" to updated,
                         "usuario_nombre" to actor,
+                        "usuario_id" to (if (venta != null) venta.operatorId else securityService?.operador?.value?.id),
+                        "cantidad" to kotlin.math.abs(quantity.toLong()),
+                        "precio_unitario" to lineas.map { it.product.unitPrice }.distinct().singleOrNull(),
+                        "importe" to lineas.takeIf { it.isNotEmpty() }?.sumOf { it.subtotal },
+                        "alerta_umbral" to "STOCK_5_A_4".takeIf { stock == 5 && updated == 4L },
                         "usuario_rol" to "POS Desktop",
                         "dispositivo_modelo" to securityService?.identity?.pcName,
                         "fecha_hora" to java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", java.util.Locale.getDefault()).format(ahora),
+                        "fecha_venta" to venta?.dateTime,
                         "timestamp" to ahora.time,
                         "referencia" to movementId,
                         "detalles" to origen
@@ -604,7 +637,7 @@ class FirebaseSyncService(
                 }
                 if (!changed) {
                     val publicada = publicarMovimientos(auditoria)
-                    return@withContext stockByBarcode.takeIf { publicada || !exigirAuditoria }
+                    return@withContext stockByBarcode.takeIf { publicada || venta == null }
                 }
 
                 val put = Request.Builder().url(url).header("if-match", etag)
@@ -612,7 +645,7 @@ class FirebaseSyncService(
                 val result = client.newCall(put).execute().use { it.code }
                 if (result in 200..299) {
                     val publicada = publicarMovimientos(auditoria)
-                    return@withContext stockByBarcode.takeIf { publicada || !exigirAuditoria }
+                    return@withContext stockByBarcode.takeIf { publicada || venta == null }
                 }
                 if (result != 412) return@withContext null
             }

@@ -819,21 +819,26 @@ class PosManagementManager(
 
         if (codigoExistente != null) {
             dialogBuilder.setNeutralButton("🗑️ Eliminar") { _, _ ->
-                database.child("productos_catalogo").child(codigoExistente).removeValue()
-                productAuditManager.registrarAuditoriaProducto(
-                    tipoOperacion = "ELIMINACION",
-                    codigoBarras = codigoExistente,
-                    nombreProducto = nombreExistente,
-                    categoria = categoriaExistente,
-                    precioAnterior = precioExistente,
-                    precioNuevo = 0.0,
-                    stockAnterior = stockExistente,
-                    stockNuevo = 0,
-                    usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
-                    usuarioRol = "Administrador",
-                    detalles = "Producto eliminado del catálogo"
-                )
-                Toast.makeText(context, "Producto eliminado", Toast.LENGTH_SHORT).show()
+                database.eliminarProductoArchivado(codigoExistente) { eliminado ->
+                    if (!eliminado) {
+                        Toast.makeText(context, "No se pudo eliminar. Revisa la conexión y las entradas pendientes.", Toast.LENGTH_LONG).show()
+                        return@eliminarProductoArchivado
+                    }
+                    productAuditManager.registrarAuditoriaProducto(
+                        tipoOperacion = "ELIMINACION",
+                        codigoBarras = codigoExistente,
+                        nombreProducto = nombreExistente,
+                        categoria = categoriaExistente,
+                        precioAnterior = precioExistente,
+                        precioNuevo = 0.0,
+                        stockAnterior = stockExistente,
+                        stockNuevo = 0,
+                        usuarioNombre = PresenciaManager.obtenerNombreUsuario(context).ifBlank { "Administrador" },
+                        usuarioRol = "Administrador",
+                        detalles = "Producto eliminado del catálogo"
+                    )
+                    Toast.makeText(context, "Producto eliminado", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 

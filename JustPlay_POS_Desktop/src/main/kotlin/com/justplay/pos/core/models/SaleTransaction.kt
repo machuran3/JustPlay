@@ -21,7 +21,8 @@ data class SaleTransaction(
     val targetRoomName: String? = null,
     val receiptImageUrl: String? = null,
     val isSynced: Boolean = false,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val operatorId: String? = null
 ) {
     /**
      * Construye la cadena de resumen de pedidos compatible con JustPlay y AdminJustPlay.

@@ -40,6 +40,14 @@
       ".read": true,
       ".write": true
     },
+    "entradas_inventario": {
+      ".read": true,
+      ".indexOn": ["timestamp"],
+      "$id": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['id', 'tipo_operacion', 'codigo_barras', 'nombre_producto', 'cantidad', 'stock_anterior', 'stock_nuevo', 'usuario_id', 'usuario_nombre', 'timestamp']) && newData.child('id').val() == $id && newData.child('tipo_operacion').val() == 'ENTRADA' && newData.child('cantidad').isNumber() && newData.child('cantidad').val() > 0 && newData.child('stock_anterior').isNumber() && newData.child('stock_anterior').val() >= 0 && newData.child('stock_nuevo').isNumber() && newData.child('stock_nuevo').val() == newData.child('stock_anterior').val() + newData.child('cantidad').val() && newData.child('stock_nuevo').val() <= 2147483647 && newData.child('usuario_id').isString() && newData.child('usuario_nombre').isString() && newData.child('timestamp').isNumber()"
+      }
+    },
     "productos_catalogo": {
       ".read": true,
       ".write": true

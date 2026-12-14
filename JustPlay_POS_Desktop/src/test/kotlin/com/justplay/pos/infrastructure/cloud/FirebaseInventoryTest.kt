@@ -75,7 +75,7 @@ class FirebaseInventoryTest {
     @Test
     fun failedPublicationLeavesAnAuditableSaleAndRetryDoesNotDeductAgain() = runBlocking {
         val audit = AtomicReference("null")
-        val product = AtomicReference("""{"stock_actual":8}""")
+        val product = AtomicReference("""{"stock_actual":5}""")
         val deductions = AtomicInteger()
         val publications = AtomicInteger()
         val movimientoAuditado = AtomicReference<com.google.gson.JsonObject>()
@@ -136,19 +136,25 @@ class FirebaseInventoryTest {
         try {
             val servicio = FirebaseSyncService("http://127.0.0.1:${server.address.port}")
             val venta = SaleTransaction(
-                id, "11/12/2026 09:30", listOf(CartItem(Product("A", "Agua", unitPrice = 5.0), 2)),
-                10.0, PaymentMethod.EFECTIVO
+                id, "11/12/2026 09:30", listOf(CartItem(Product("A", "Agua", unitPrice = 5.0), 1)),
+                5.0, PaymentMethod.EFECTIVO, operatorName = "María", operatorId = "1234abcd"
             )
             assertFalse(servicio.syncSale(venta))
             assertTrue(JsonParser.parseString(audit.get()).asJsonObject["pendienteInventario"].asBoolean)
             assertTrue(servicio.syncSale(venta))
             assertTrue(servicio.syncSale(venta))
             assertEquals(1, deductions.get())
-            assertEquals(8, movimientoAuditado.get()["stock_anterior"].asInt)
-            assertEquals(6, movimientoAuditado.get()["stock_nuevo"].asInt)
+            assertEquals(5, movimientoAuditado.get()["stock_anterior"].asInt)
+            assertEquals(4, movimientoAuditado.get()["stock_nuevo"].asInt)
             assertEquals(venta.operatorName, movimientoAuditado.get()["usuario_nombre"].asString)
+            assertEquals(venta.operatorId, movimientoAuditado.get()["usuario_id"].asString)
+            assertEquals(1, movimientoAuditado.get()["cantidad"].asInt)
+            assertEquals(5.0, movimientoAuditado.get()["precio_unitario"].asDouble)
+            assertEquals(5.0, movimientoAuditado.get()["importe"].asDouble)
+            assertEquals(venta.dateTime, movimientoAuditado.get()["fecha_venta"].asString)
+            assertEquals("STOCK_5_A_4", movimientoAuditado.get()["alerta_umbral"].asString)
             assertEquals(2, publications.get())
-            assertEquals(6, JsonParser.parseString(product.get()).asJsonObject["stock_actual"].asInt)
+            assertEquals(4, JsonParser.parseString(product.get()).asJsonObject["stock_actual"].asInt)
         } finally {
             server.stop(0)
         }

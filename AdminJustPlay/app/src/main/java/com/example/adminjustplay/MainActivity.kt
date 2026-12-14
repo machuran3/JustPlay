@@ -58,6 +58,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.navigation.NavigationView
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
@@ -130,6 +131,14 @@ class MainActivity : AppCompatActivity() {
     private val listaAuditoriaFiltrada = mutableListOf<AuditoriaEvento>()
     private val eventosSalasAudit = mutableListOf<AuditoriaEvento>()
     private val eventosProductosAudit = mutableListOf<AuditoriaEvento>()
+    private val entradasPublicadas = mutableMapOf<String, AuditoriaEvento>()
+    private var entradasLocales = emptyMap<String, AuditoriaEvento>()
+    private var movimientosPublicados = emptyList<AuditoriaEvento>()
+    private val entradasEnPublicacion = mutableSetOf<String>()
+    private val alertasMostradas = mutableSetOf<String>()
+    private var auditoriaProductosCargada = false
+    private var filtrosMovimientos = FiltrosMovimientos()
+    private var jobMovimientosPublicados: Job? = null
     private lateinit var auditoriaAdapter: AuditoriaAdapter
     private var auditModo: String = "PRODUCTO" // "PRODUCTO" o "ACTIVIDADES"
     private var auditFiltroTipo: String = "TODAS"
@@ -138,7 +147,6 @@ class MainActivity : AppCompatActivity() {
     private var auditFiltroHoraInicio: String? = null
     private var auditFiltroHoraFin: String? = null
     private var auditQueryTexto: String = ""
-    private val filtrosAuditSeccionesDinamicasEstado = mutableMapOf<String, Boolean>()
 
     // RESERVAS
     private val listaReservasGlobales = mutableListOf<Reserva>()
@@ -591,6 +599,16 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosAuditoria()
             }
 
+            findViewById<Button>(R.id.btnAuditRegistrarEntrada).setOnClickListener {
+                mostrarDialogoSelectorProductos(permitirAgotados = true, onSeleccion = ::mostrarDialogoEntrada)
+            }
+            findViewById<Button>(R.id.btnAuditRegistrarVenta).setOnClickListener {
+                mostrarDialogoVentaDirecta(soloCatalogo = true)
+            }
+            findViewById<Button>(R.id.btnAuditFiltrosProductos).setOnClickListener { mostrarFiltrosMovimientos() }
+            findViewById<Button>(R.id.btnAuditAlertas).setOnClickListener {
+                mostrarAlertasInventario(filtrosMovimientos.tipo != "UMBRAL")
+            }
             cambiarModoAuditoria("PRODUCTO")
 
             findViewById<Button>(R.id.btnAuditTipoTodos)?.setOnClickListener {
@@ -599,17 +617,17 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoVentas)?.setOnClickListener {
-                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "PRECIOS" else "VENTAS"
+                auditFiltroTipo = "PRECIOS"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoSalas)?.setOnClickListener {
-                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "SALAS" else "SALIDAS"
+                auditFiltroTipo = "SALAS"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
             findViewById<Button>(R.id.btnAuditTipoModif)?.setOnClickListener {
-                auditFiltroTipo = if (auditModo == "ACTIVIDADES") "HORARIOS" else "MODIF"
+                auditFiltroTipo = "HORARIOS"
                 actualizarEstilosBotonesTipoAuditoria()
                 aplicarFiltrosAuditoria()
             }
@@ -619,10 +637,6 @@ class MainActivity : AppCompatActivity() {
                 aplicarFiltrosAuditoria()
             }
 
-            findViewById<CheckBox>(R.id.cbAuditFiltroPrecios)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
-            findViewById<CheckBox>(R.id.cbAuditFiltroVentas)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
-            findViewById<CheckBox>(R.id.cbAuditFiltroStock)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
-            findViewById<CheckBox>(R.id.cbAuditFiltroAltasBajas)?.setOnCheckedChangeListener { _, _ -> aplicarFiltrosAuditoria() }
 
             findViewById<Button>(R.id.btnFiltroFecha).setOnClickListener { seleccionarFechaRegistro(false) }
             findViewById<Button>(R.id.btnFiltroFechaHasta).setOnClickListener { seleccionarFechaRegistro(true) }
@@ -1396,90 +1410,7 @@ class MainActivity : AppCompatActivity() {
             override fun onCancelled(error: DatabaseError) {}
         })
 
-        // 2.2 ESCUCHAR AUDITORIA DE CATALOGO Y PRECIOS DE PRODUCTOS
-        database.child("auditoria_productos").addValueEventListener(object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                lifecycleScope.launch(Dispatchers.Default) {
-                    try {
-                        val tempProdAudit = ArrayList<AuditoriaEvento>(snapshot.childrenCount.toInt())
-                        for (snap in snapshot.children) {
-                            try {
-                                val id = snap.child("id").getValue(String::class.java) ?: snap.key ?: ""
-                                val tipoOperacion = snap.child("tipo_operacion").getValue(String::class.java) ?: ""
-                                val codigoBarras = snap.child("codigo_barras").getValue(String::class.java) ?: ""
-                                val nombre = snap.child("nombre_producto").getValue(String::class.java) ?: "Producto"
-                                val categoria = snap.child("categoria").getValue(String::class.java) ?: "General"
-                                val precioAnt = snap.child("precio_anterior").getValue(Double::class.java) ?: 0.0
-                                val precioNuevo = snap.child("precio_nuevo").getValue(Double::class.java) ?: 0.0
-                                val stockAnt = snap.child("stock_anterior").getValue(Long::class.java)
-                                val stockNuevo = snap.child("stock_nuevo").getValue(Long::class.java)
-                                val usuarioNombre = snap.child("usuario_nombre").getValue(String::class.java) ?: "Sin autor registrado"
-                                val usuarioRol = snap.child("usuario_rol").getValue(String::class.java) ?: "Administrador"
-                                val disp = snap.child("dispositivo_modelo").getValue(String::class.java) ?: ""
-                                val fechaHora = snap.child("fecha_hora").getValue(String::class.java) ?: ""
-                                var timestamp = snap.child("timestamp").getValue(Long::class.java) ?: 0L
-                                if (timestamp == 0L) {
-                                    timestamp = parsearTimestampRegistro(id, fechaHora)
-                                }
-                                val detalles = snap.child("detalles").getValue(String::class.java) ?: ""
-
-                                val esCambioPrecio = (tipoOperacion.uppercase() in listOf("EDICION", "MODIFICACION", "MIGRACION_CODIGO") && precioAnt != precioNuevo && precioNuevo > 0.0)
-
-                                val (tipoEv, badge) = when (tipoOperacion.uppercase()) {
-                                    "CREACION" -> TipoAuditoriaEvento.PRODUCTO to "Producto creado"
-                                    "ELIMINACION" -> TipoAuditoriaEvento.ELIMINACION to "Producto eliminado"
-                                    "VENTA_DESCUENTO", "DESCUENTO_STOCK" -> TipoAuditoriaEvento.VENTA to "Salida por venta"
-                                    "DEVOLUCION_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Devolución al inventario"
-                                    "AJUSTE_STOCK" -> TipoAuditoriaEvento.PRODUCTO to "Ajuste de inventario"
-                                    else -> if (esCambioPrecio) TipoAuditoriaEvento.MODIFICACION to "Precio modificado"
-                                        else TipoAuditoriaEvento.PRODUCTO to "Catálogo actualizado"
-                                }
-                                val precioTexto = if (esCambioPrecio) "Precio $precioAnt → $precioNuevo Bs" else ""
-                                val detalleTexto = listOf(detalles, precioTexto, categoria, codigoBarras).filter {
-                                    it.isNotBlank() && it != "General"
-                                }.joinToString(" · ")
-
-                                tempProdAudit.add(
-                                    AuditoriaEvento(
-                                        id = id,
-                                        tipo = tipoEv,
-                                        categoria = if (esCambioPrecio) "precios" else if (tipoEv == TipoAuditoriaEvento.VENTA) "ventas" else if (tipoEv == TipoAuditoriaEvento.ELIMINACION) "altas_bajas" else "stock",
-                                        tituloBadge = badge,
-                                        usuarioNombre = usuarioNombre,
-                                        usuarioRol = usuarioRol,
-                                        dispositivo = disp,
-                                        fechaHora = fechaHora,
-                                        timestamp = timestamp,
-                                        elemento = nombre,
-                                        stockAnterior = stockAnt,
-                                        stockActual = stockNuevo,
-                                        accion = tipoOperacion,
-                                        referencia = snap.child("referencia").getValue(String::class.java).orEmpty(),
-                                        detalles = detalleTexto
-                                    )
-                                )
-                            } catch (e: Exception) {
-                                Log.e("MainActivity", "Error procesando evento auditoria_productos ${snap.key}", e)
-                            }
-                        }
-
-                        synchronized(eventosProductosAudit) {
-                            eventosProductosAudit.clear()
-                            eventosProductosAudit.addAll(tempProdAudit)
-                        }
-
-                        if (layoutAuditoria.visibility == View.VISIBLE) {
-                            ejecutarActualizacionAuditoriaBackground()
-                        } else {
-                            auditoriaPendienteActualizar = true
-                        }
-                    } catch (t: Throwable) {
-                        Log.e("MainActivity", "Error en listener auditoria_productos", t)
-                    }
-                }
-            }
-            override fun onCancelled(error: DatabaseError) {}
-        })
+        escucharMovimientosInventario()
 
         // 3. ESCUCHAR RESERVAS (CON SOPORTE DE SECCIONES DINÁMICAS)
         database.child("reservas").addValueEventListener(object : ValueEventListener {
@@ -1869,7 +1800,7 @@ class MainActivity : AppCompatActivity() {
         isFabMenuExpanded = !isFabMenuExpanded
     }
 
-    private fun mostrarDialogoVentaDirecta() {
+    private fun mostrarDialogoVentaDirecta(soloCatalogo: Boolean = false) {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_nueva_funcion, null)
         val dialog = AlertDialog.Builder(this).setView(dialogView).create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -2052,6 +1983,10 @@ class MainActivity : AppCompatActivity() {
             if (nom.isNotEmpty() && pre.isFinite() && pre > 0 && cant > 0) {
                 val producto = productoDelPedido(etPedNombre, nom)
                 if (etPedNombre.error != null) return@setOnClickListener
+                if (soloCatalogo && producto == null) {
+                    etPedNombre.error = "Selecciona un producto del catálogo para descontar su stock"
+                    return@setOnClickListener
+                }
                 val itemCat = producto?.let { it.barcode to it.stock }
                 if (itemCat != null) {
                     val (_, stock) = itemCat
@@ -2084,6 +2019,10 @@ class MainActivity : AppCompatActivity() {
             }
 
             val total = pedidosVenta.sumOf { it.subtotal() }
+            if (!total.isFinite()) {
+                Toast.makeText(this, "El importe total de la venta no es válido.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val efectivo = when {
                 rbPagoQR.isChecked -> 0.0
                 rbPagoMixto?.isChecked == true -> {
@@ -2102,6 +2041,11 @@ class MainActivity : AppCompatActivity() {
                 rbPagoQR.isChecked -> "QR"
                 else -> "Efectivo"
             }
+            val responsable = PresenciaManager.obtenerNombreUsuario(this).trim()
+            if (responsable.isBlank()) {
+                Toast.makeText(this, "Configura tu nombre antes de registrar una venta.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val clave = database.child("registros").push().key ?: return@setOnClickListener
             val pedidos = pedidosVenta.map { it.copy() }
             val venta = RegistroEntry(
@@ -2110,13 +2054,14 @@ class MainActivity : AppCompatActivity() {
                 nombreElemento = "Mostrador",
                 cliente = "Público General",
                 fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
-                pedidos = pedidos.joinToString(", ") { "${it.cantidad}x ${it.nombre}" },
+                pedidos = pedidos.joinToString(", ") { "${it.cantidad}x ${it.nombre} a ${it.precioUnidad} Bs (${it.subtotal()} Bs)" },
                 totalCobrado = total,
                 metodoPago = metodo,
                 montoEfectivo = efectivo,
                 montoQR = qr,
                 comprobanteUri = rutaComprobanteVenta.takeIf { qr > 0 },
-                creadoPor = PresenciaManager.obtenerNombreUsuario(this)
+                creadoPor = responsable,
+                creadoPorId = PresenciaManager.obtenerOcrearUserId(this)
             )
 
             btnConfirmar.isEnabled = false
@@ -2138,7 +2083,7 @@ class MainActivity : AppCompatActivity() {
                 database.updateChildren(mapOf(
                     "registros/$clave" to venta,
                     "auditoria_registros/$clave" to venta
-                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador")).addOnSuccessListener {
+                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador", responsable)).addOnSuccessListener {
                     Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 }.addOnFailureListener {
@@ -3292,26 +3237,6 @@ class MainActivity : AppCompatActivity() {
         }
         aplicarFiltrosRegistro()
 
-        val contenedorAudit = findViewById<LinearLayout>(R.id.llAuditFiltrosSeccionesDinamicas)
-        contenedorAudit?.removeAllViews()
-        for (sec in seccionesCustom) {
-            val isCheckedAudit = filtrosAuditSeccionesDinamicasEstado.getOrPut(sec.id) { true }
-            val cbAudit = CheckBox(this).apply {
-                text = "${sec.icono} ${sec.nombre}"
-                setTextColor(Color.WHITE)
-                textSize = 12f
-                this.isChecked = isCheckedAudit
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                lp.setMargins((8 * resources.displayMetrics.density).toInt(), 0, 0, 0)
-                layoutParams = lp
-                setOnCheckedChangeListener { _, checked ->
-                    filtrosAuditSeccionesDinamicasEstado[sec.id] = checked
-                    aplicarFiltrosAuditoria()
-                }
-            }
-            contenedorAudit?.addView(cbAudit)
-        }
-        aplicarFiltrosAuditoria()
     }
 
     private fun seleccionarFechaRegistro(esHasta: Boolean) {
@@ -3600,6 +3525,98 @@ class MainActivity : AppCompatActivity() {
     // ==========================================
     // LOGICA DE AUDITORIA Y TRAZABILIDAD DEDICADA
     // ==========================================
+    private fun escucharMovimientosInventario() {
+        database.child("auditoria_productos").addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                jobMovimientosPublicados?.cancel()
+                jobMovimientosPublicados = lifecycleScope.launch {
+                    val eventos = withContext(Dispatchers.Default) {
+                        snapshot.children.mapNotNull(::leerMovimiento)
+                    }
+                    movimientosPublicados = eventos
+                    val nuevas = eventos.filter { it.esAlertaStock && alertasMostradas.add(it.id) }
+                    if (auditoriaProductosCargada && nuevas.isNotEmpty()) {
+                        val ultima = nuevas.maxByOrNull { it.timestamp } ?: return@launch
+                        val adicionales = if (nuevas.size > 1) " · ${nuevas.size - 1} más" else ""
+                        val aviso = "${ultima.elemento} · 5 → 4 · ${ultima.usuarioNombre} · ${ultima.fechaHora}$adicionales"
+                        Snackbar.make(drawerLayout, aviso, Snackbar.LENGTH_LONG)
+                            .setAction("Ver") {
+                                navegarAPantalla("Auditoría de productos")
+                                mostrarAlertasInventario(true)
+                            }.show()
+                    }
+                    auditoriaProductosCargada = true
+                    actualizarMovimientosInventario()
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("MainActivity", "No se pudo leer la auditoría de productos", error.toException())
+            }
+        })
+
+        database.child(ENTRADAS_INVENTARIO).addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                entradasPublicadas.clear()
+                snapshot.children.mapNotNull(::leerMovimiento).associateByTo(entradasPublicadas) { it.id }
+                actualizarMovimientosInventario()
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w("MainActivity", "No se pudo leer el historial de entradas", error.toException())
+            }
+        })
+    }
+
+    private fun leerMovimiento(snapshot: DataSnapshot): AuditoriaEvento? =
+        runCatching { leerAuditoriaProducto(snapshot, ::parsearTimestampRegistro) }
+            .onFailure { Log.w("MainActivity", "Movimiento inválido ${snapshot.key}", it) }
+            .getOrNull()
+
+    private fun actualizarMovimientosInventario() {
+        synchronized(eventosProductosAudit) {
+            eventosProductosAudit.clear()
+            eventosProductosAudit.addAll(movimientosPublicados)
+            eventosProductosAudit.addAll((entradasLocales + entradasPublicadas).values)
+        }
+        actualizarControlesMovimientos()
+        if (layoutAuditoria.visibility == View.VISIBLE) aplicarFiltrosAuditoria()
+        else auditoriaPendienteActualizar = true
+    }
+
+    private fun actualizarControlesMovimientos() {
+        val alertas = movimientosPublicados.count { it.esAlertaStock }
+        findViewById<Button>(R.id.btnAuditAlertas).text =
+            if (filtrosMovimientos.tipo == "UMBRAL") "Todos los movimientos" else "Alertas 5 → 4 ($alertas)"
+        findViewById<Button>(R.id.btnAuditFiltrosProductos).text =
+            if (filtrosMovimientos == FiltrosMovimientos()) "Filtros" else "Filtros activos"
+    }
+
+    private fun mostrarAlertasInventario(soloAlertas: Boolean) {
+        filtrosMovimientos = FiltrosMovimientos(tipo = if (soloAlertas) "UMBRAL" else "TODAS")
+        findViewById<EditText>(R.id.etBuscarAuditoria).text.clear()
+        actualizarControlesMovimientos()
+        aplicarFiltrosAuditoria()
+    }
+
+    private fun mostrarDialogoEntrada(producto: ProductoItem) {
+        val usuario = PresenciaManager.obtenerNombreUsuario(this).trim()
+        if (usuario.isBlank()) {
+            Toast.makeText(this, "Configura tu nombre de usuario para registrar la entrada.", Toast.LENGTH_LONG).show()
+            return
+        }
+        mostrarFormularioEntrada(this, database, producto.barcode, producto.etiqueta,
+            PresenciaManager.obtenerOcrearUserId(this), usuario)
+    }
+
+    private fun mostrarFiltrosMovimientos() {
+        mostrarFormularioFiltros(this, filtrosMovimientos) { nuevos ->
+            filtrosMovimientos = nuevos
+            actualizarControlesMovimientos()
+            aplicarFiltrosAuditoria()
+        }
+    }
+
     private fun aplicarFiltrosAuditoria() {
         ejecutarActualizacionAuditoriaBackground(debounceMs = 0L)
     }
@@ -3608,18 +3625,20 @@ class MainActivity : AppCompatActivity() {
         auditModo = nuevoModo
         auditFiltroTipo = "TODAS"
         val esActividades = nuevoModo == "ACTIVIDADES"
+        findViewById<View>(R.id.accionesAuditoriaProductos).visibility = if (esActividades) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.filtrosFechaAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.filtrosHoraAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.tiposAuditoriaSalas).visibility = if (esActividades) View.VISIBLE else View.GONE
 
         findViewById<TextView>(R.id.tvAuditoriaTitulo)?.text =
             if (esActividades) "Auditoría de salas" else "Auditoría de productos"
 
         findViewById<View>(R.id.hsvAuditSeccionesActividades)?.visibility =
             if (esActividades) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.hsvAuditCheckboxesProducto)?.visibility =
-            if (esActividades) View.GONE else View.VISIBLE
 
-        findViewById<Button>(R.id.btnAuditTipoVentas)?.text = if (esActividades) "Tarifas" else "Ventas"
-        findViewById<Button>(R.id.btnAuditTipoSalas)?.text = if (esActividades) "Asignaciones y cierres" else "Salidas"
-        findViewById<Button>(R.id.btnAuditTipoModif)?.text = if (esActividades) "Horarios" else "Ajustes"
+        findViewById<Button>(R.id.btnAuditTipoVentas)?.text = "Tarifas"
+        findViewById<Button>(R.id.btnAuditTipoSalas)?.text = "Asignaciones y cierres"
+        findViewById<Button>(R.id.btnAuditTipoModif)?.text = "Horarios"
         findViewById<Button>(R.id.btnAuditTipoBorrados)?.text = "Anulaciones"
 
         if (esActividades) {
@@ -3707,10 +3726,7 @@ class MainActivity : AppCompatActivity() {
             val hIni = auditFiltroHoraInicio
             val hFin = auditFiltroHoraFin
 
-            val cbPrecios = findViewById<CheckBox>(R.id.cbAuditFiltroPrecios)?.isChecked ?: true
-            val cbVentas = findViewById<CheckBox>(R.id.cbAuditFiltroVentas)?.isChecked ?: true
-            val cbStock = findViewById<CheckBox>(R.id.cbAuditFiltroStock)?.isChecked ?: true
-            val cbAltasBajas = findViewById<CheckBox>(R.id.cbAuditFiltroAltasBajas)?.isChecked ?: true
+            val filtrosProductos = filtrosMovimientos
 
             val eventosProdSnapshot = synchronized(eventosProductosAudit) { ArrayList(eventosProductosAudit) }
             val eventosSalasSnapshot = synchronized(eventosSalasAudit) { ArrayList(eventosSalasAudit) }
@@ -3719,7 +3735,6 @@ class MainActivity : AppCompatActivity() {
             val eventos = ArrayList<AuditoriaEvento>()
 
             if (modoActual == "PRODUCTO") {
-                // SECCIÓN 1: AUDITORÍA DE PRODUCTO (SOLO Stock, Creaciones, Ediciones, Precios y Eliminaciones - SIN VENTAS)
                 eventos.addAll(eventosProdSnapshot)
             } else {
                 eventos.addAll(eventosSalasSnapshot)
@@ -3775,6 +3790,7 @@ class MainActivity : AppCompatActivity() {
                             accion = "REGISTRO_VENTA",
                             tituloBadge = badge,
                             usuarioNombre = userResponsable,
+                            usuarioId = if (reg.eliminado) "" else reg.creadoPorId.orEmpty(),
                             usuarioRol = if (reg.eliminado) "Anulación" else "Venta",
                             dispositivo = reg.dispositivo.orEmpty(),
                             fechaHora = fHora,
@@ -3802,15 +3818,7 @@ class MainActivity : AppCompatActivity() {
 
             for (ev in eventos) {
                 if (modoActual == "PRODUCTO") {
-                    // Filtros de checkboxes de Auditoría de Producto
-                    val pasaCat = when {
-                        ev.tipo == TipoAuditoriaEvento.ELIMINACION || ev.accion == "CREACION" -> cbAltasBajas
-                        ev.categoria == "precios" -> cbPrecios
-                        ev.stockAnterior != null && ev.stockActual != null -> cbStock
-                        ev.tipo == TipoAuditoriaEvento.VENTA -> cbVentas
-                        else -> cbStock
-                    }
-                    if (!pasaCat) continue
+                    if (!filtrosProductos.incluye(ev)) continue
                 } else {
                     // Filtro por Sección en Auditoría de Actividades
                     if (seccionFiltro != "TODAS") {
@@ -3830,22 +3838,19 @@ class MainActivity : AppCompatActivity() {
                     "PRECIOS" -> ev.accion == "PRECIO_BASE"
                     "SALAS" -> ev.tipo == TipoAuditoriaEvento.SALA_INICIO || ev.tipo == TipoAuditoriaEvento.FINALIZACION
                     "HORARIOS" -> ev.accion in setOf("ASIGNAR_TIEMPO", "AGREGAR_TIEMPO", "CAMBIO_TIEMPO")
-                    "VENTAS" -> ev.accion == "REGISTRO_VENTA"
-                    "SALIDAS" -> ev.accion in setOf("VENTA_DESCUENTO", "DESCUENTO_STOCK")
-                    "MODIF" -> ev.tipo == TipoAuditoriaEvento.PRODUCTO || ev.tipo == TipoAuditoriaEvento.MODIFICACION
                     "BORRADOS" -> ev.tipo == TipoAuditoriaEvento.ELIMINACION
                     else -> true
                 }
                 if (!coincideTipo) continue
 
                 // Filtro Fecha
-                if (!fechaFiltro.isNullOrEmpty()) {
+                if (modoActual == "ACTIVIDADES" && !fechaFiltro.isNullOrEmpty()) {
                     val fechaEv = extraerFechaDdMmYyyy(ev.fechaHora)
                     if (fechaEv != fechaFiltro) continue
                 }
 
                 // Filtro Hora (Desde / Hasta)
-                if (hIni != null || hFin != null) {
+                if (modoActual == "ACTIVIDADES" && (hIni != null || hFin != null)) {
                     val horaEv = extraerHoraHHmm(ev.fechaHora) ?: continue
                     if (hIni != null && horaEv < hIni) continue
                     if (hFin != null && horaEv > hFin) continue
@@ -3901,14 +3906,14 @@ class MainActivity : AppCompatActivity() {
                 val tvResumen = findViewById<TextView>(R.id.tvAuditoriaResumen)
                 val fechaText = if (!fechaFiltro.isNullOrEmpty()) "del $fechaFiltro" else "totales"
                 tvResumen?.text = if (modoActual == "PRODUCTO") {
-                    "📦 ${filtrados.size} movimientos de productos ($fechaText)"
+                    "${filtrados.size} eventos de productos"
                 } else {
                     "📋 ${filtrados.size} actividades registradas ($fechaText)"
                 }
 
                 val tvDesglose = findViewById<TextView>(R.id.tvAuditoriaDesglose)
                 tvDesglose?.text = if (modoActual == "PRODUCTO") {
-                    "${filtrados.count { it.accion in setOf("VENTA_DESCUENTO", "DESCUENTO_STOCK") }} salidas · " +
+                    "${filtrados.count { it.esEntrada }} entradas · ${filtrados.count { it.esSalidaVenta }} salidas · " +
                         "${filtrados.count { it.accion == "REGISTRO_VENTA" && it.tipo == TipoAuditoriaEvento.VENTA }} ventas · $countBorrados anulaciones"
                 } else {
                     "$count2 asignaciones o cierres · $count3 cambios · $countBorrados anulaciones"
@@ -4239,7 +4244,7 @@ class MainActivity : AppCompatActivity() {
                         if (anterior == null || actual == null) {
                             Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
                         } else {
-                            registrarPedido(SalidaInventario(itemCat.first, nom, anterior, actual))
+                            registrarPedido(SalidaInventario(itemCat.first, nom, anterior, actual, cant * pre, pre))
                         }
                     }
                 } else {
@@ -5046,7 +5051,6 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "⚠️ PRODUCTO AGOTADO: $nombre no tiene stock disponible (0 unidades). Evita venta fantasma.", Toast.LENGTH_LONG).show()
                     return
                 }
-                val categoria = snapshot.child("categoria").getValue(String::class.java) ?: "General"
 
                 val container = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -5105,49 +5109,45 @@ class MainActivity : AppCompatActivity() {
 
                         val metodo = if (rbEfectivo.isChecked) "Efectivo" else "QR"
                         val total = precio * cant
-                        val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-
-                        database.descontarStock(barcode, cant) { stockPrevio, nuevoStock ->
-                            if (stockPrevio == null || nuevoStock == null) {
+                        val responsable = PresenciaManager.obtenerNombreUsuario(this@MainActivity).trim()
+                        if (responsable.isBlank()) {
+                            Toast.makeText(this@MainActivity, "Configura tu nombre antes de registrar una venta.", Toast.LENGTH_LONG).show()
+                            return@setPositiveButton
+                        }
+                        val regKey = database.child("registros").push().key ?: return@setPositiveButton
+                        val pedido = Pedido(cantidad = cant, nombre = nombre, precioUnidad = precio, barcode = barcode)
+                        val ventaEntry = RegistroEntry(
+                            idFirebase = regKey,
+                            tipo = "Venta Directa",
+                            nombreElemento = "Venta OTG Mostrador",
+                            cliente = "Venta Mostrador OTG",
+                            celular = "S/N",
+                            fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
+                            pedidos = "${cant}x $nombre a $precio Bs ($total Bs)",
+                            totalCobrado = total,
+                            metodoPago = metodo,
+                            creadoPor = responsable,
+                            creadoPorId = PresenciaManager.obtenerOcrearUserId(this@MainActivity),
+                            eliminado = false
+                        )
+                        database.descontarPedidos(listOf(pedido)) { salidas ->
+                            if (salidas == null) {
                                 Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
-                                return@descontarStock
+                                return@descontarPedidos
                             }
-                            // 2. Registrar venta
-                            val regKey = database.child("registros").push().key ?: ""
-                            val ventaEntry = RegistroEntry(
-                                idFirebase = regKey,
-                                tipo = "Venta Directa",
-                                nombreElemento = "Venta OTG Mostrador",
-                                cliente = "Venta Mostrador OTG",
-                                celular = "S/N",
-                                fechaHora = now,
-                                pedidos = "${cant}x $nombre ($total Bs)",
-                                totalCobrado = total,
-                                metodoPago = metodo,
-                                creadoPor = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifBlank { "Administrador" },
-                                eliminado = false
-                            )
                             database.updateChildren(mapOf(
                                 "registros/$regKey" to ventaEntry,
                                 "auditoria_registros/$regKey" to ventaEntry
-                            ))
-
-                            // 3. Auditoría de producto
-                            productAuditManager.registrarAuditoriaProducto(
-                                tipoOperacion = "VENTA_DESCUENTO",
-                                codigoBarras = barcode,
-                                nombreProducto = nombre,
-                                categoria = categoria,
-                                precioAnterior = precio,
-                                precioNuevo = precio,
-                                stockAnterior = stockPrevio.toInt(),
-                                stockNuevo = nuevoStock.toInt(),
-                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifBlank { "Administrador" },
-                                usuarioRol = "Administrador",
-                                detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
-                            )
-
-                            Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                            ) + auditoriaSalidas(salidas, this@MainActivity, regKey, "Venta OTG", responsable))
+                                .addOnSuccessListener {
+                                    Toast.makeText(this@MainActivity, "Venta registrada ($total Bs)", Toast.LENGTH_SHORT).show()
+                                }.addOnFailureListener {
+                                    database.devolverPedidos(listOf(pedido), "DEV_$regKey").addOnCompleteListener { resultado ->
+                                        val mensaje = if (resultado.isSuccessful) "No se pudo registrar la venta. El stock fue devuelto."
+                                            else "No se pudo registrar la venta ni confirmar la devolución de stock."
+                                        Toast.makeText(this@MainActivity, mensaje, Toast.LENGTH_LONG).show()
+                                    }
+                                }
                         }
                     }
                     .setNegativeButton("Cancelar", null)
@@ -5180,6 +5180,18 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     listaProductosCatalogo.sortBy { it.nombre.lowercase() }
+                    val entradas = snapshot.children.flatMap { it.child(ENTRADAS_INVENTARIO).children }
+                    val movimientos = entradas.mapNotNull(::leerMovimiento).associateBy { it.id }
+                    if (entradasLocales != movimientos) {
+                        entradasLocales = movimientos
+                        actualizarMovimientosInventario()
+                    }
+                    for (entrada in entradas) {
+                        val id = entrada.key ?: continue
+                        if (id !in entradasPublicadas && entradasEnPublicacion.add(id)) {
+                            database.publicarEntrada(entrada) { entradasEnPublicacion.remove(id) }
+                        }
+                    }
                 } catch (t: Throwable) {
                     Log.e("MainActivity", "Error en listener de productos_catalogo", t)
                 }
@@ -5204,7 +5216,7 @@ class MainActivity : AppCompatActivity() {
         return coincidencias.singleOrNull()
     }
 
-    private fun mostrarDialogoSelectorProductos(onSeleccion: (ProductoItem) -> Unit) {
+    private fun mostrarDialogoSelectorProductos(permitirAgotados: Boolean = false, onSeleccion: (ProductoItem) -> Unit) {
         val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_selector_producto_catalogo, null)
         val dialog = AlertDialog.Builder(this).setView(dialogView).create()
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -5286,7 +5298,7 @@ class MainActivity : AppCompatActivity() {
                 card.addView(llInfo)
                 card.addView(tvStockBadge)
 
-                if (prod.stock > 0) {
+                if (permitirAgotados || prod.stock > 0) {
                     card.isClickable = true
                     card.isFocusable = true
                     card.setOnClickListener {

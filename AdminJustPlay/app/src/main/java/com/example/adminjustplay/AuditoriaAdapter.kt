@@ -39,7 +39,9 @@ data class AuditoriaEvento(
     val stockAnterior: Long? = null,
     val stockActual: Long? = null,
     val accion: String = "",
-    val referencia: String = ""
+    val referencia: String = "",
+    val codigoProducto: String = "",
+    val usuarioId: String = ""
 )
 
 
@@ -80,16 +82,13 @@ class AuditoriaAdapter(
         holder.accion.setTextColor(Color.parseColor(color))
         holder.elemento.text = evento.elemento
         val rol = evento.usuarioRol.takeIf { it.isNotBlank() && it != "Venta" }?.let { " · $it" }.orEmpty()
-        holder.usuario.text = "Por ${evento.usuarioNombre.ifBlank { "autor sin registrar" }}$rol"
+        val identificador = evento.usuarioId.takeIf { it.isNotBlank() }?.let { " · ID $it" }.orEmpty()
+        holder.usuario.text = "Por ${evento.usuarioNombre.ifBlank { "autor sin registrar" }}$rol$identificador"
         holder.fecha.text = evento.fechaHora.ifBlank { "Fecha y hora sin registrar" }
         val stock = if (evento.stockAnterior != null && evento.stockActual != null) {
             val delta = evento.stockActual - evento.stockAnterior
-            val cambio = when {
-                delta < 0 -> "Salida de ${-delta} unid."
-                delta > 0 -> "Entrada de $delta unid."
-                else -> "Sin cambio de stock"
-            }
-            "Stock ${evento.stockAnterior} → ${evento.stockActual} unid.\n$cambio"
+            val cambio = if (delta > 0) "+$delta" else delta.toString()
+            "Stock anterior ${evento.stockAnterior} · Cambio $cambio · Stock final ${evento.stockActual}"
         } else ""
         holder.mostrar(holder.stock, stock)
         holder.mostrar(holder.cliente, evento.cliente.takeIf { it.isNotBlank() }?.let {

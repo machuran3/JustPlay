@@ -78,7 +78,11 @@ fun main() = application {
     val roomRepository = remember { FirebaseRoomRepository(securityService = deviceSecurityService) }
     val roomManagementService = remember { RoomManagementService(roomRepository, appScope) }
     val productCatalogService = remember { ProductCatalogService(localStorage, cloudSyncService) }
-    val saleService = remember { SaleService(localStorage, cloudSyncService, productCatalogService, roomManagementService, appScope) { deviceSecurityService.auditActor() } }
+    val saleService = remember {
+        SaleService(localStorage, cloudSyncService, productCatalogService, roomManagementService, appScope,
+            operatorId = { deviceSecurityService.operador.value?.id },
+            terminalName = deviceSecurityService::auditActor)
+    }
     val barcodeScanner = remember { KeyboardBarcodeScanner() }
     val operador by deviceSecurityService.operador.collectAsState()
     var elegirOperador by remember { mutableStateOf(false) }

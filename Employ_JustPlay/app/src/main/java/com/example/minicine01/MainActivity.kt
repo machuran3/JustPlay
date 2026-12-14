@@ -1447,6 +1447,11 @@ class MainActivity : AppCompatActivity() {
                 rbPagoQR.isChecked -> "QR"
                 else -> "Efectivo"
             }
+            val responsable = PresenciaManager.obtenerNombreUsuario(this).trim()
+            if (responsable.isBlank()) {
+                Toast.makeText(this, "Configura tu nombre antes de registrar una venta.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val clave = database.child("registros").push().key ?: return@setOnClickListener
             val pedidos = pedidosVenta.map { it.copy() }
             val venta = RegistroEntry(
@@ -1455,13 +1460,14 @@ class MainActivity : AppCompatActivity() {
                 nombreElemento = "Mostrador",
                 cliente = "Público General",
                 fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
-                pedidos = pedidos.joinToString(", ") { "${it.cantidad}x ${it.nombre}" },
+                pedidos = pedidos.joinToString(", ") { "${it.cantidad}x ${it.nombre} a ${it.precioUnidad} Bs (${it.subtotal()} Bs)" },
                 totalCobrado = total,
                 metodoPago = metodo,
                 montoEfectivo = efectivo,
                 montoQR = qr,
                 comprobanteUri = rutaComprobanteVenta.takeIf { qr > 0 },
-                creadoPor = PresenciaManager.obtenerNombreUsuario(this)
+                creadoPor = responsable,
+                creadoPorId = PresenciaManager.obtenerOCrearUsuarioId(this)
             )
 
             btnConfirmar.isEnabled = false
@@ -1483,7 +1489,7 @@ class MainActivity : AppCompatActivity() {
                 database.updateChildren(mapOf(
                     "registros/$clave" to venta,
                     "auditoria_registros/$clave" to venta
-                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador")).addOnSuccessListener {
+                ) + auditoriaSalidas(salidas, this, clave, "Venta de mostrador", responsable)).addOnSuccessListener {
                     Toast.makeText(this, "Venta registrada con éxito", Toast.LENGTH_SHORT).show()
                     dialog.dismiss()
                 }.addOnFailureListener {
@@ -2998,7 +3004,7 @@ class MainActivity : AppCompatActivity() {
                         if (anterior == null || actual == null) {
                             Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
                         } else {
-                            registrarPedido(SalidaInventario(itemCat.first, nomStr, anterior, actual))
+                            registrarPedido(SalidaInventario(itemCat.first, nomStr, anterior, actual, cant * precioPedido, precioPedido))
                         }
                     }
                 } else {
@@ -3677,7 +3683,6 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this@MainActivity, "⚠️ PRODUCTO AGOTADO: $nombre no tiene stock disponible (0 unidades). Evita venta fantasma.", Toast.LENGTH_LONG).show()
                     return
                 }
-                val categoria = snapshot.child("categoria").getValue(String::class.java) ?: "General"
 
                 val container = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -3736,46 +3741,45 @@ class MainActivity : AppCompatActivity() {
 
                         val metodo = if (rbEfectivo.isChecked) "Efectivo" else "QR"
                         val total = precio * cant
-                        val now = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-
-                        database.descontarStock(barcode, cant) { stockPrevio, nuevoStock ->
-                            if (stockPrevio == null || nuevoStock == null) {
+                        val responsable = PresenciaManager.obtenerNombreUsuario(this@MainActivity).trim()
+                        if (responsable.isBlank()) {
+                            Toast.makeText(this@MainActivity, "Configura tu nombre antes de registrar una venta.", Toast.LENGTH_LONG).show()
+                            return@setPositiveButton
+                        }
+                        val regKey = database.child("registros").push().key ?: return@setPositiveButton
+                        val pedido = Pedido(cantidad = cant, nombre = nombre, precioUnidad = precio, barcode = barcode)
+                        val ventaEntry = RegistroEntry(
+                            idFirebase = regKey,
+                            tipo = "Venta Directa",
+                            nombreElemento = "Venta OTG Mostrador",
+                            cliente = "Venta Mostrador OTG",
+                            celular = "S/N",
+                            fechaHora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date()),
+                            pedidos = "${cant}x $nombre a $precio Bs ($total Bs)",
+                            totalCobrado = total,
+                            metodoPago = metodo,
+                            creadoPor = responsable,
+                            creadoPorId = PresenciaManager.obtenerOCrearUsuarioId(this@MainActivity),
+                            eliminado = false
+                        )
+                        database.descontarPedidos(listOf(pedido)) { salidas ->
+                            if (salidas == null) {
                                 Toast.makeText(this@MainActivity, "Stock insuficiente o no se pudo confirmar el descuento.", Toast.LENGTH_LONG).show()
-                                return@descontarStock
+                                return@descontarPedidos
                             }
-                            // 2. Registrar venta
-                            val regKey = database.child("registros").push().key ?: ""
-                            val ventaEntry = RegistroEntry(
-                                idFirebase = regKey,
-                                tipo = "Venta Directa",
-                                nombreElemento = "Venta OTG Mostrador",
-                                cliente = "Venta Mostrador OTG",
-                                celular = "S/N",
-                                fechaHora = now,
-                                pedidos = "${cant}x $nombre ($total Bs)",
-                                totalCobrado = total,
-                                metodoPago = metodo,
-                                creadoPor = "${PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" }} (OTG ${DeviceInfoProvider.getDeviceModel()})",
-                                eliminado = false
-                            )
-                            database.child("registros").child(regKey).setValue(ventaEntry)
-
-                            // 3. Auditoría de producto
-                            productAuditManager.registrarAuditoriaProducto(
-                                tipoOperacion = "VENTA_DESCUENTO",
-                                codigoBarras = barcode,
-                                nombreProducto = nombre,
-                                categoria = categoria,
-                                precioAnterior = precio,
-                                precioNuevo = precio,
-                                stockAnterior = stockPrevio.toInt(),
-                                stockNuevo = nuevoStock.toInt(),
-                                usuarioNombre = PresenciaManager.obtenerNombreUsuario(this@MainActivity).ifEmpty { "Empleado" },
-                                usuarioRol = "Empleado",
-                                detalles = "Venta OTG de $cant unidad(es) por $total Bs ($metodo)"
-                            )
-
-                            Toast.makeText(this@MainActivity, "Venta registrada exitosamente (${total} Bs)", Toast.LENGTH_SHORT).show()
+                            database.updateChildren(mapOf(
+                                "registros/$regKey" to ventaEntry,
+                                "auditoria_registros/$regKey" to ventaEntry
+                            ) + auditoriaSalidas(salidas, this@MainActivity, regKey, "Venta OTG", responsable))
+                                .addOnSuccessListener {
+                                    Toast.makeText(this@MainActivity, "Venta registrada ($total Bs)", Toast.LENGTH_SHORT).show()
+                                }.addOnFailureListener {
+                                    database.devolverPedidos(listOf(pedido), "DEV_$regKey").addOnCompleteListener { resultado ->
+                                        val mensaje = if (resultado.isSuccessful) "No se pudo registrar la venta. El stock fue devuelto."
+                                            else "No se pudo registrar la venta ni confirmar la devolución de stock."
+                                        Toast.makeText(this@MainActivity, mensaje, Toast.LENGTH_LONG).show()
+                                    }
+                                }
                         }
                     }
                     .setNegativeButton("Cancelar", null)

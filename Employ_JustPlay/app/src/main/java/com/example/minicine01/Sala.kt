@@ -139,7 +139,8 @@ data class RegistroEntry(
     var eliminado: Boolean = false,
     var fechaEliminacion: String? = null,
     var eliminadoPor: String? = null,
-    var creadoPor: String? = null
+    var creadoPor: String? = null,
+    var creadoPorId: String? = null
 ) {
     fun getEfectivoAmount(): Double {
         val cleanMetodo = metodoPago.trim().lowercase()

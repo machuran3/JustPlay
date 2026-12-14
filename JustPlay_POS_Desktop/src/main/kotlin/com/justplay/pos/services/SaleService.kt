@@ -27,6 +27,7 @@ class SaleService(
     private val productCatalogService: ProductCatalogService,
     private val roomManagementService: RoomManagementService? = null,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
+    private val operatorId: () -> String? = { null },
     private val terminalName: () -> String = { "POS Desktop" }
 ) : ISaleService {
 
@@ -144,6 +145,7 @@ class SaleService(
             clientName = if (destinationType == "SALA" && targetRoomName != null) "Sala $targetRoomName" else clientName.ifBlank { "Venta Mostrador" },
             clientPhone = clientPhone,
             operatorName = terminalName(),
+            operatorId = operatorId(),
             destinationType = destinationType,
             targetRoomId = targetRoomId,
             targetRoomName = targetRoomName,

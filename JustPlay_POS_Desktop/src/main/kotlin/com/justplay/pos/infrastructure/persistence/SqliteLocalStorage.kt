@@ -73,6 +73,7 @@ class SqliteLocalStorage(
                             client_name TEXT,
                             client_phone TEXT,
                             operator_name TEXT,
+                            operator_id TEXT,
                             is_synced INTEGER DEFAULT 0,
                             is_deleted INTEGER DEFAULT 0,
                             destination_type TEXT DEFAULT 'MOSTRADOR',
@@ -82,6 +83,7 @@ class SqliteLocalStorage(
                         )
                         """.trimIndent()
                     )
+                    try { stmt.execute("ALTER TABLE local_sales ADD COLUMN operator_id TEXT") } catch (_: Exception) {}
                     try { stmt.execute("ALTER TABLE local_sales ADD COLUMN destination_type TEXT DEFAULT 'MOSTRADOR'") } catch (_: Exception) {}
                     try { stmt.execute("ALTER TABLE local_sales ADD COLUMN target_room_id INTEGER") } catch (_: Exception) {}
                     try { stmt.execute("ALTER TABLE local_sales ADD COLUMN target_room_name TEXT") } catch (_: Exception) {}
@@ -118,8 +120,8 @@ class SqliteLocalStorage(
                     id, date_time, items_json, total_amount, payment_method,
                     cash_received, qr_amount, change_returned, client_name, client_phone,
                     operator_name, is_synced, is_deleted,
-                    destination_type, target_room_id, target_room_name, receipt_image_url
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    destination_type, target_room_id, target_room_name, receipt_image_url, operator_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent()
 
             conn.prepareStatement(sql).use { pstmt ->
@@ -140,6 +142,7 @@ class SqliteLocalStorage(
                 if (sale.targetRoomId != null) pstmt.setInt(15, sale.targetRoomId) else pstmt.setNull(15, java.sql.Types.INTEGER)
                 pstmt.setString(16, sale.targetRoomName)
                 pstmt.setString(17, sale.receiptImageUrl)
+                pstmt.setString(18, sale.operatorId)
                 pstmt.executeUpdate()
             }
         }
@@ -278,6 +281,7 @@ class SqliteLocalStorage(
             clientName = rs.getString("client_name") ?: "Venta Mostrador",
             clientPhone = rs.getString("client_phone"),
             operatorName = rs.getString("operator_name") ?: "Lector POS PC",
+            operatorId = rs.getString("operator_id"),
             destinationType = destType,
             targetRoomId = roomId,
             targetRoomName = roomName,

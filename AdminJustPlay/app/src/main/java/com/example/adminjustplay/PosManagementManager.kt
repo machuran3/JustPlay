@@ -136,6 +136,7 @@ class PosManagementManager(
 
                 for (snap in snapshot.children) {
                     val barcode = snap.child("codigo_barras").getValue(String::class.java) ?: snap.key ?: ""
+                    val codigoEmpresa = snap.child("codigo_empresa").getValue(String::class.java).orEmpty()
                     val nombre = snap.child("nombre").getValue(String::class.java) ?: "Producto $barcode"
                     val gramaje = snap.child("gramaje").getValue(String::class.java) ?: ""
                     val precio = snap.child("precio_unitario").getValue(Double::class.java) ?: 0.0
@@ -153,7 +154,7 @@ class PosManagementManager(
                         lp.setMargins(0, 0, 0, 8)
                         layoutParams = lp
                         setOnClickListener {
-                            mostrarDialogoCrearEditarProducto(barcode, nombre, precio, costo, stock, categoria, gramaje)
+                            mostrarDialogoCrearEditarProducto(barcode, nombre, precio, costo, stock, categoria, gramaje, codigoEmpresa)
                         }
                     }
 
@@ -171,7 +172,11 @@ class PosManagementManager(
                     }
 
                     val tvSub = TextView(context).apply {
-                        text = "Cód: $barcode | $categoria | Precio: $precio Bs"
+                        text = listOfNotNull(
+                            "Barras $barcode",
+                            codigoEmpresa.takeIf { it.isNotBlank() }?.let { "Empresa $it" },
+                            "$categoria · $precio Bs"
+                        ).joinToString(" · ")
                         setTextColor(Color.parseColor("#A0A0A0"))
                         textSize = 11f
                     }
@@ -566,7 +571,8 @@ class PosManagementManager(
         costoExistente: Double = 5.0,
         stockExistente: Int = 50,
         categoriaExistente: String = "Snacks",
-        gramajeExistente: String = ""
+        gramajeExistente: String = "",
+        codigoEmpresaExistente: String = ""
     ) {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -578,6 +584,14 @@ class PosManagementManager(
             hint = "Código de Barras (ej. 77510001)"
             setText(codigoExistente ?: "")
             isEnabled = true
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#888888"))
+        }
+
+        val etCodigoEmpresa = EditText(context).apply {
+            hint = "Código de empresa (opcional)"
+            setSingleLine(true)
+            setText(codigoEmpresaExistente)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.parseColor("#888888"))
         }
@@ -678,6 +692,7 @@ class PosManagementManager(
         }
 
         container.addView(etCodigo)
+        container.addView(etCodigoEmpresa)
         container.addView(etNombre)
         container.addView(etGramaje)
         container.addView(btnUnidadRapida)
@@ -690,9 +705,10 @@ class PosManagementManager(
 
         val dialogBuilder = AlertDialog.Builder(context)
             .setTitle(if (codigoExistente == null) "➕ Nuevo Producto" else "✏️ Editar $nombreExistente")
-            .setView(container)
+            .setView(android.widget.ScrollView(context).apply { addView(container) })
             .setPositiveButton("Guardar") { _, _ ->
                 val code = etCodigo.text.toString().trim()
+                val codigoEmpresa = etCodigoEmpresa.text.toString().trim()
                 val name = etNombre.text.toString().trim()
                 val gramaje = etGramaje.text.toString().trim()
                 val price = etPrecio.text.toString().toDoubleOrNull() ?: 10.0
@@ -757,6 +773,7 @@ class PosManagementManager(
 
                         val map = mutableMapOf<String, Any>(
                             "codigo_barras" to code,
+                            "codigo_empresa" to codigoEmpresa,
                             "nombre" to name,
                             "gramaje" to gramaje,
                             "precio_unitario" to price,

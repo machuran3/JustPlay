@@ -36,6 +36,19 @@ import com.justplay.pos.core.models.RoomState
 import com.justplay.pos.core.utils.ReceiptImageUtils
 import com.justplay.pos.ui.theme.*
 
+internal fun parseRoomDurationMinutes(input: String): Int {
+    val clean = input.trim().lowercase()
+    if (clean.isEmpty() || clean == "libre" || clean == "0") return 0
+    if (clean.contains(":")) {
+        val parts = clean.split(":")
+        val hours = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
+        val minutes = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+        return hours * 60 + minutes
+    }
+    val num = clean.filter { it.isDigit() }.toIntOrNull() ?: 0
+    return num
+}
+
 @Composable
 fun RoomDetailDialog(
     room: Room,
@@ -76,23 +89,12 @@ fun RoomDetailDialog(
         mutableStateOf(room.pelicula ?: "")
     }
     val isMinicineRoom = room.categoria.equals("Minicine", ignoreCase = true) || (room.categoria.isBlank() && room.id < 100)
+    val traspasandoReserva = !isOccupied && prefillReservation != null
     var manualTimeText by remember(room, prefillReservation) {
-        mutableStateOf(
-            when {
-                !isOccupied && prefillReservation != null && isMinicineRoom -> "Tiempo por asignar"
-                !isOccupied && prefillReservation != null && prefillReservation.duracion.isNotBlank() -> prefillReservation.duracion
-                else -> ""
-            }
-        )
+        mutableStateOf(if (traspasandoReserva) "Tiempo por asignar" else "")
     }
     var selectedDurationPreset by remember(room, prefillReservation) {
-        mutableStateOf<Int?>(
-            when {
-                !isOccupied && prefillReservation != null && isMinicineRoom -> 0
-                !isOccupied && prefillReservation != null -> prefillReservation.parseDurationMinutes()
-                else -> null
-            }
-        )
+        mutableStateOf<Int?>(if (traspasandoReserva) 0 else null)
     }
     // Precio base sugerido: Minicine = 35 Bs, Volantes/Just Dance = 15 Bs
     var priceText by remember(room, prefillReservation) {
@@ -184,19 +186,6 @@ fun RoomDetailDialog(
         }
     }
 
-    fun parseDurationMinutes(input: String): Int {
-        val clean = input.trim().lowercase()
-        if (clean.isEmpty() || clean == "libre" || clean == "0") return 0
-        if (clean.contains(":")) {
-            val parts = clean.split(":")
-            val hours = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: 0
-            val minutes = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
-            return hours * 60 + minutes
-        }
-        val num = clean.filter { it.isDigit() }.toIntOrNull() ?: 60
-        return num
-    }
-
     // Buscador y escáner de código de barras dentro del diálogo
     var barcodeSearchInput by remember { mutableStateOf("") }
     val filteredCatalog = remember(catalogProducts, barcodeSearchInput) {
@@ -205,7 +194,8 @@ fun RoomDetailDialog(
             catalogProducts.take(8)
         } else {
             catalogProducts.filter {
-                it.name.lowercase().contains(q) || it.displayName.lowercase().contains(q) || it.gramaje.lowercase().contains(q) || it.barcode.contains(q) || it.category.lowercase().contains(q)
+                it.name.lowercase().contains(q) || it.displayName.lowercase().contains(q) || it.gramaje.lowercase().contains(q) || it.barcode.contains(q) ||
+                    it.companyCode.orEmpty().contains(q, ignoreCase = true) || it.category.lowercase().contains(q)
             }.take(8)
         }
     }
@@ -219,7 +209,7 @@ fun RoomDetailDialog(
         if (!isOccupied && !isActionInProgress && !isSubmittingAction) {
             val finalClientName = if (clientName.trim().isNotBlank()) clientName.trim() else "Cliente ${room.nombre}"
             val price = priceText.toDoubleOrNull() ?: room.precioBaseSugerido
-            val duration = parseDurationMinutes(manualTimeText)
+            val duration = parseRoomDurationMinutes(manualTimeText)
             if ((selectedPaymentMethod == "QR" || selectedPaymentMethod == "Mixto") && verifiedReceiptUrl == null) {
                 showQrVerificationPromptDialog = true
             } else {
@@ -360,7 +350,7 @@ fun RoomDetailDialog(
                                 )
                                 val infoAdelanto = if (prefillReservation.adelanto.isNotBlank()) " | 💰 Adelanto: ${prefillReservation.adelanto} Bs (${prefillReservation.metodoPagoAdelanto})" else ""
                                 Text(
-                                    "Hora Programada: ${prefillReservation.horaProgramada} | Duración: ${prefillReservation.duracion}$infoAdelanto",
+                                    "Hora programada: ${prefillReservation.horaProgramada}$infoAdelanto",
                                     color = Color.White.copy(alpha = 0.9f),
                                     fontSize = 11.sp
                                 )
@@ -840,7 +830,7 @@ fun RoomDetailDialog(
                                                     Button(
                                                         onClick = {
                                                             val price = priceText.toDoubleOrNull() ?: room.precioBaseSugerido
-                                                            val duration = parseDurationMinutes(manualTimeText)
+                                                            val duration = parseRoomDurationMinutes(manualTimeText)
                                                             val efec = if (selectedPaymentMethod == "Mixto") (cashAmountMixto.toDoubleOrNull() ?: 0.0) else 0.0
                                                             val qr = if (selectedPaymentMethod == "QR") grandTotal else maxOf(0.0, grandTotal - efec)
                                                             onRequestQrValidation(
@@ -1246,7 +1236,7 @@ fun RoomDetailDialog(
                                     }
                                     Button(
                                         onClick = {
-                                            val mins = parseDurationMinutes(customExtraTimeText)
+                                            val mins = parseRoomDurationMinutes(customExtraTimeText)
                                             if (mins > 0) {
                                                 onAddTime(mins)
                                                 customExtraTimeText = ""
@@ -1545,7 +1535,7 @@ fun RoomDetailDialog(
                     onClick = {
                         showQrVerificationPromptDialog = false
                         val price = priceText.toDoubleOrNull() ?: room.precioBaseSugerido
-                        val duration = parseDurationMinutes(manualTimeText)
+                        val duration = parseRoomDurationMinutes(manualTimeText)
                         val efec = if (selectedPaymentMethod == "Mixto") (cashAmountMixto.toDoubleOrNull() ?: 0.0) else 0.0
                         val qr = if (selectedPaymentMethod == "QR") grandTotal else maxOf(0.0, grandTotal - efec)
                         onRequestQrValidation(
@@ -1575,7 +1565,7 @@ fun RoomDetailDialog(
                         onClick = {
                             showQrVerificationPromptDialog = false
                             val price = priceText.toDoubleOrNull() ?: room.precioBaseSugerido
-                            val duration = parseDurationMinutes(manualTimeText)
+                            val duration = parseRoomDurationMinutes(manualTimeText)
                             onConfirmStart(
                                 clientName.trim(),
                                 clientPhone.trim(),

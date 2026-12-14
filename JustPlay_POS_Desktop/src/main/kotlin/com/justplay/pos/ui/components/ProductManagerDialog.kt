@@ -36,6 +36,7 @@ fun ProductManagerDialog(
     val canEditStock = if (initialProduct == null) workerPermissions.crearProducto else workerPermissions.ajustarStock
     val canDelete = initialProduct != null && workerPermissions.eliminarProducto
     var barcode by remember { mutableStateOf(initialProduct?.barcode ?: prefillBarcode) }
+    var companyCode by remember { mutableStateOf(initialProduct?.companyCode.orEmpty()) }
     var name by remember { mutableStateOf(initialProduct?.name ?: "") }
     
     val initialGramajeRaw = initialProduct?.gramaje?.trim() ?: ""
@@ -140,6 +141,7 @@ fun ProductManagerDialog(
             onSaveProduct(
                 Product(
                     barcode = cleanBarcode,
+                    companyCode = companyCode.trim(),
                     name = cleanName,
                     gramaje = effectiveGramaje.trim(),
                     category = category,
@@ -245,6 +247,25 @@ fun ProductManagerDialog(
                     )
                 }
 
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = companyCode,
+                    onValueChange = { companyCode = it },
+                    enabled = canEditInfo,
+                    label = { Text("Código de empresa (opcional)", fontSize = 12.sp) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = SurfaceDark,
+                        unfocusedContainerColor = SurfaceDark,
+                        focusedBorderColor = AccentLime,
+                        unfocusedBorderColor = BorderDark,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Nombre del producto

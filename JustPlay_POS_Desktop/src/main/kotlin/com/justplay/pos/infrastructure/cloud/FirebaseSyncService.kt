@@ -44,7 +44,7 @@ class FirebaseSyncService(
     override suspend fun isPosAuthorized(): Boolean = withContext(Dispatchers.IO) {
         try {
             // Verificar si el dispositivo fue revocado o si el servicio global está deshabilitado
-            if (securityService != null && (!securityService.identity.isAuthorized ||
+            if (securityService != null && (!securityService.ventasPermitidas || !securityService.identity.isAuthorized ||
                     securityService.isDeviceRevokedFlow.value || securityService.operador.value?.vetado == true)) {
                 return@withContext false
             }
@@ -295,12 +295,14 @@ class FirebaseSyncService(
                     val unitOfMeasure = data["unidad_medida"] as? String ?: data["unitOfMeasure"] as? String ?: "Unidad"
                     val lastUpdated = data["fecha_actualizacion"] as? String ?: ""
                     val gramaje = data["gramaje"] as? String ?: ""
+                    val codigoEmpresa = data["codigo_empresa"] as? String
 
                     products.add(
                         Product(
                             barcode = barcode,
                             name = name,
                             gramaje = gramaje,
+                            companyCode = codigoEmpresa,
                             category = category,
                             unitPrice = unitPrice,
                             costPrice = costPrice,
@@ -408,7 +410,7 @@ class FirebaseSyncService(
         "activo" to product.active,
         "unidad_medida" to product.unitOfMeasure,
         "fecha_actualizacion" to product.lastUpdated
-    )
+    ) + product.companyCode?.let { mapOf("codigo_empresa" to it.trim()) }.orEmpty()
 
     override suspend fun renameProductInCloud(
         original: Product, updated: Product, includeStock: Boolean

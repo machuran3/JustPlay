@@ -43,6 +43,7 @@ class SqliteLocalStorage(
                             barcode TEXT PRIMARY KEY,
                             name TEXT NOT NULL,
                             gramaje TEXT DEFAULT '',
+                            company_code TEXT,
                             category TEXT,
                             unit_price REAL NOT NULL,
                             cost_price REAL DEFAULT 0,
@@ -57,6 +58,8 @@ class SqliteLocalStorage(
                     try {
                         stmt.execute("ALTER TABLE products_cache ADD COLUMN gramaje TEXT DEFAULT ''")
                     } catch (_: Exception) {}
+
+                    try { stmt.execute("ALTER TABLE products_cache ADD COLUMN company_code TEXT") } catch (_: java.sql.SQLException) {}
 
                     // Tabla de Ventas Locales y Cola Offline
                     stmt.execute(
@@ -199,8 +202,8 @@ class SqliteLocalStorage(
             val sql = """
                 INSERT OR REPLACE INTO products_cache (
                     barcode, name, gramaje, category, unit_price, cost_price,
-                    current_stock, min_stock_alert, active, unit_of_measure, last_updated
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    current_stock, min_stock_alert, active, unit_of_measure, last_updated, company_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent()
 
             conn.prepareStatement(sql).use { pstmt ->
@@ -216,6 +219,7 @@ class SqliteLocalStorage(
                     pstmt.setInt(9, if (p.active) 1 else 0)
                     pstmt.setString(10, p.unitOfMeasure)
                     pstmt.setString(11, p.lastUpdated)
+                    pstmt.setString(12, p.companyCode)
                     pstmt.addBatch()
                 }
                 pstmt.executeBatch()
@@ -238,6 +242,7 @@ class SqliteLocalStorage(
                             barcode = rs.getString("barcode"),
                             name = rs.getString("name"),
                             gramaje = gramaje,
+                            companyCode = rs.getString("company_code"),
                             category = rs.getString("category") ?: "Snacks & Bebidas",
                             unitPrice = rs.getDouble("unit_price"),
                             costPrice = rs.getDouble("cost_price"),

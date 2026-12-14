@@ -441,6 +441,10 @@ class MainActivity : AppCompatActivity() {
                 onToggleInventario = { terminal, habilitado ->
                     database.child("terminales_pos").child(terminal.deviceId)
                         .child("inventarioHabilitado").setValue(habilitado)
+                        .addOnSuccessListener {
+                            val estado = if (habilitado) "habilitado" else "deshabilitado"
+                            Toast.makeText(this, "Inventario $estado en ${terminal.nombre}", Toast.LENGTH_SHORT).show()
+                        }
                         .addOnFailureListener {
                             terminalesPosAdapter.notifyDataSetChanged()
                             Toast.makeText(this, "No se pudo guardar el permiso de inventario", Toast.LENGTH_SHORT).show()
@@ -1529,8 +1533,8 @@ class MainActivity : AppCompatActivity() {
                     for (snap in snapshot.children) {
                         try {
                             val term = snap.getValue(TerminalPos::class.java)
-                            if (term != null) {
-                                listaTerminalesPos.add(term)
+                            if (term != null && snap.key != null) {
+                                listaTerminalesPos.add(term.copy(deviceId = requireNotNull(snap.key)))
                                 if (term.isCurrentlyOnline()) onlineCount++
                             }
                         } catch (e: Exception) {
@@ -4022,7 +4026,8 @@ class MainActivity : AppCompatActivity() {
         if (reservaPrevia != null) {
             etCliente.setText(reservaPrevia.nombre)
             etCelular.setText(reservaPrevia.celular)
-            etTiempo.setText(reservaPrevia.duracion)
+            etTiempo.setText("")
+            etTiempo.hint = "Tiempo por asignar"
             if (reservaPrevia.adelanto.isNotEmpty()) {
                 etPrecioSala.setText(reservaPrevia.adelanto)
             }
@@ -4301,12 +4306,8 @@ class MainActivity : AppCompatActivity() {
             sala.pedidos.clear()
             val precioSugerido = sala.getPrecioBaseSugerido()
             val precioFmt = if (precioSugerido % 1.0 == 0.0) precioSugerido.toInt().toString() else precioSugerido.toString()
-            if (esMinicine) {
-                etTiempo.setText("2:00")
-                etPrecioSala.setText(precioFmt)
-            } else {
-                etPrecioSala.setText(precioFmt)
-            }
+            if (esMinicine && reservaPrevia == null) etTiempo.setText("2:00")
+            etPrecioSala.setText(precioFmt)
             redibujarPedidos()
             refrescarTotalUI()
         } else {
@@ -4446,6 +4447,15 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
 
+                val duracionMillis = if (tiempoStr.isBlank()) {
+                    if (reservaPrevia == null) 60 * 60 * 1000L else null
+                } else {
+                    convertirTiempoAMilisegundos(tiempoStr)?.takeIf { it > 0 } ?: run {
+                        etTiempo.error = "Ingresa una duración válida"
+                        return@setOnClickListener
+                    }
+                }
+
                 fun ejecutarGuardadoAdmin() {
                     val pedidosPendientes = sala.pedidos.map { it.copy() }
                     btnConfirmar.isEnabled = false
@@ -4457,11 +4467,9 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, "Stock insuficiente o no se pudieron confirmar los pedidos.", Toast.LENGTH_LONG).show()
                             return@descontarPedidos
                         }
-                        val duracionMillis = convertirTiempoAMilisegundos(tiempoStr) ?: (60 * 60 * 1000L)
-                        val cal = Calendar.getInstance()
-                        val horaInicio = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
-                        cal.add(Calendar.MILLISECOND, duracionMillis.toInt())
-                        val horaFin = SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
+                        val fin = duracionMillis?.let { System.currentTimeMillis() + it }
+                        val horaFin = fin?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
+                            ?: "Tiempo por asignar"
 
                         val montoEfec = if (metodo.startsWith("Mixto", true)) (etMontoEfectivoMixto?.text.toString().toDoubleOrNull() ?: 0.0) else if (metodo == "Efectivo") precio else 0.0
                         val montoQR = if (metodo.startsWith("Mixto", true)) maxOf(0.0, precio - montoEfec) else if (metodo.contains("QR", true)) precio else 0.0
@@ -4471,7 +4479,8 @@ class MainActivity : AppCompatActivity() {
                         sala.celular = celular
                         sala.pelicula = pelicula
                         sala.horaFinProgramada = horaFin
-                        sala.endTimeMillis = System.currentTimeMillis() + duracionMillis
+                        sala.endTimeMillis = fin
+                        sala.tiempoRestanteMillis = duracionMillis
                         sala.precioCobrado = precio
                         sala.metodoPago = metodo
                         sala.montoEfectivo = montoEfec
@@ -4482,7 +4491,8 @@ class MainActivity : AppCompatActivity() {
                         if (reservaPrevia != null) cambios["reservas/${reservaPrevia.idFirebase}"] = null
                         cambios.putAll(auditoriaSalidas(salidas, this, sala.id.toString(), "Consumo al iniciar ${sala.nombre}"))
                         database.updateChildren(cambios).addOnSuccessListener {
-                            AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, sala.endTimeMillis!!)
+                            if (fin != null) AlarmUtils.programarAlarmaSala(this, sala.id, sala.nombre, sala.cliente, fin)
+                            else AlarmUtils.cancelarAlarmaSala(this, sala.id)
 
                             // Registrar en Auditoría de Salas con Trazabilidad de Dispositivo
                             val catSala = when {
@@ -4496,7 +4506,7 @@ class MainActivity : AppCompatActivity() {
                                 salaId = sala.id.toString(),
                                 salaNombre = sala.nombre,
                                 categoria = catSala,
-                                tiempoMinutos = (duracionMillis / (60 * 1000)).toInt(),
+                                tiempoMinutos = ((duracionMillis ?: 0L) / 60_000).toInt(),
                                 usuarioNombre = usuarioActual.ifBlank { "Administrador" },
                                 usuarioRol = "Administrador",
                                 detalles = "Salida: $horaFin | Cliente: $cliente | Película/Juego: $pelicula | Cobro: $precio Bs ($metodo)"
@@ -4516,7 +4526,7 @@ class MainActivity : AppCompatActivity() {
                                 cliente = cliente,
                                 celular = celular,
                                 peliculaJuego = pelicula,
-                                tiempoConfigurado = tiempoStr.ifEmpty { "1:00" },
+                                tiempoConfigurado = tiempoStr.ifEmpty { if (fin == null) "Tiempo por asignar" else "1:00" },
                                 fechaHora = fechaHora,
                                 totalCobrado = precio,
                                 metodoPago = metodo,

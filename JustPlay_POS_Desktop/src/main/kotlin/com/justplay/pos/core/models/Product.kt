@@ -14,7 +14,8 @@ data class Product(
     val active: Boolean = true,
     val unitOfMeasure: String = "Unidad",
     val lastUpdated: String = "",
-    val gramaje: String = ""
+    val gramaje: String = "",
+    val companyCode: String? = null
 ) {
     val isLowStock: Boolean
         get() = currentStock <= minStockAlert

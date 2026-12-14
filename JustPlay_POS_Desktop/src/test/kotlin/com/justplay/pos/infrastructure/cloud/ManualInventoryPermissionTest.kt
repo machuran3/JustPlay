@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import com.justplay.pos.core.models.Product
 import com.justplay.pos.infrastructure.persistence.SqliteLocalStorage
 import com.justplay.pos.infrastructure.security.DeviceSecurityService
+import com.justplay.pos.ui.components.parseRoomDurationMinutes
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,8 @@ class ManualInventoryPermissionTest {
     fun manualWritesCheckTheCurrentGrantAndRejectStaleStock() = runBlocking {
         val inventario = AtomicBoolean(false)
         val configDisponible = AtomicBoolean(true)
+        val puedeEditar = AtomicBoolean(false)
+        val autorizada = AtomicBoolean(true)
         val producto = AtomicReference("""{"nombre":"Agua","stock_actual":13,"precio_unitario":5}""")
         val servidor = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         servidor.createContext("/") { exchange ->
@@ -31,10 +34,10 @@ class ManualInventoryPermissionTest {
             val metodo = exchange.requestMethod
             val (status, body) = when {
                 metodo == "GET" && ruta == "/config_pos.json" ->
-                    if (configDisponible.get()) 200 to """{"permisos_trabajadores":{"editar_producto":false}}"""
+                    if (configDisponible.get()) 200 to """{"permitir_todas_las_pc":false,"permisos_trabajadores":{"editar_producto":${puedeEditar.get()}}}"""
                     else 503 to null
                 metodo == "GET" && ruta.startsWith("/terminales_pos/") ->
-                    200 to """{"autorizado":true,"inventarioHabilitado":${inventario.get()}}"""
+                    200 to """{"autorizado":${autorizada.get()},"ventasHabilitadas":false,"inventarioHabilitado":${inventario.get()}}"""
                 metodo == "GET" && ruta == "/productos_catalogo/A.json" -> {
                     exchange.responseHeaders.set("ETag", "\"producto\"")
                     200 to producto.get()
@@ -81,6 +84,18 @@ class ManualInventoryPermissionTest {
             assertEquals(12, saldo())
             assertEquals("Agua", JsonParser.parseString(producto.get()).asJsonObject["nombre"].asString)
 
+            puedeEditar.set(true)
+            assertTrue(seguridad.permisosInventarioActuales()?.editarProducto == true)
+            assertFalse(seguridad.isDeviceRevokedFlow.value)
+            assertFalse(servicio.isPosAuthorized())
+            assertTrue(servicio.pushProductToCloud(cambio.copy(companyCode = "AB-001"), includeStock = false))
+            assertEquals("AB-001", JsonParser.parseString(producto.get()).asJsonObject["codigo_empresa"].asString)
+            assertEquals(12, saldo())
+
+            autorizada.set(false)
+            assertFalse(servicio.pushProductToCloud(cambio, includeStock = false))
+            assertTrue(seguridad.isDeviceRevokedFlow.value)
+            autorizada.set(true)
             configDisponible.set(false)
             assertFalse(servicio.pushProductToCloud(cambio.copy(currentStock = 11), expectedStock = 12))
             assertEquals(12, saldo())
@@ -101,12 +116,22 @@ class ManualInventoryPermissionTest {
         try {
             val storage = SqliteLocalStorage(dir)
             storage.cacheProducts(listOf(Product("A", "Agua", unitPrice = 5.0)))
-            storage.cacheProducts(listOf(Product("B", "Refresco", unitPrice = 6.0)), replace = true)
-            assertEquals(listOf("B"), storage.getCachedProducts().map { it.barcode })
+            storage.cacheProducts(listOf(Product("B", "Refresco", unitPrice = 6.0, companyCode = "001-B")), replace = true)
+            val product = SqliteLocalStorage(dir).getCachedProducts().single()
+            assertEquals("B", product.barcode)
+            assertEquals("001-B", product.companyCode)
             storage.cacheProducts(emptyList(), replace = true)
             assertTrue(SqliteLocalStorage(dir).getCachedProducts().isEmpty())
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun unassignedReservationDoesNotStartAnHourTimer() {
+        assertEquals(0, parseRoomDurationMinutes("Tiempo por asignar"))
+        assertEquals(0, parseRoomDurationMinutes(""))
+        assertEquals(60, parseRoomDurationMinutes("1:00"))
+        assertEquals(45, parseRoomDurationMinutes("45"))
     }
 }

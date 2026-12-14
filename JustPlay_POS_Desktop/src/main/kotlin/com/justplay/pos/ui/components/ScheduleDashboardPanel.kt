@@ -631,7 +631,7 @@ private fun ScheduleExitOrderListView(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = if (remStr == "Tiempo por asignar") "⏳ Sin hora fija" else "Resta: $remStr",
+                                    text = if (remStr == "Tiempo por asignar") "Tiempo por asignar" else "Resta: $remStr",
                                     color = if (remStr.contains("Finalizado")) AlertRed else TextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold

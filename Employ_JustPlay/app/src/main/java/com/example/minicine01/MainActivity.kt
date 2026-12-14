@@ -2728,13 +2728,8 @@ class MainActivity : AppCompatActivity() {
         if (reservaPrevia != null) {
             etCliente.setText(reservaPrevia.nombre)
             etCelular.setText(reservaPrevia.celular)
-            val duracionReservada = reservaPrevia.duracion.trim()
-            val tiempoInicial = when {
-                esMinicine -> ""
-                duracionReservada.endsWith("min", ignoreCase = true) -> duracionReservada.dropLast(3).trim()
-                else -> duracionReservada
-            }
-            etTiempo.setText(tiempoInicial)
+            etTiempo.setText("")
+            etTiempo.hint = "Tiempo por asignar"
             when {
                 reservaPrevia.metodoPagoAdelanto.startsWith("Mixto", ignoreCase = true) -> {
                     rbPagoMixto?.isChecked = true
@@ -3058,7 +3053,7 @@ class MainActivity : AppCompatActivity() {
                     cliente = nombreCliente,
                     celular = sala.celular,
                     peliculaJuego = sala.pelicula,
-                    tiempoConfigurado = if (tiempoStr.isNotEmpty()) tiempoStr else "Continuo",
+                    tiempoConfigurado = tiempoStr.ifEmpty { "Tiempo por asignar" },
                     fechaHora = fechaHoraActual,
                     pedidos = "Alquiler de Sala",
                     totalCobrado = sala.precioCobrado,

@@ -16,6 +16,7 @@ import com.justplay.pos.services.RoomManagementService
 import com.justplay.pos.services.AutoUpdaterService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,7 @@ class PosViewModel(
 
     private val isStartingRoom = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastRoomActionTimestamp = 0L
+    private var aperturaCatalogo: Job? = null
 
     init {
         // Verificar actualizaciones de versión en GitHub Releases en segundo plano
@@ -1088,21 +1090,37 @@ class PosViewModel(
     }
 
     fun openProductManager(productForEdit: Product? = null) {
-        val perms = _uiState.value.workerPermissions
-        if (productForEdit == null && !perms.crearProducto) {
-            _uiState.update { it.copy(scanErrorMessage = "🔒 El Administrador deshabilitó la creación de nuevos productos.") }
-            return
-        }
-        if (productForEdit != null && !perms.editarProducto && !perms.ajustarStock && !perms.eliminarProducto) {
-            _uiState.update { it.copy(scanErrorMessage = "🔒 El Administrador restringió la edición de productos y stock.") }
-            return
-        }
-        _uiState.update {
-            it.copy(
-                isProductManagerOpen = true,
-                catalogMutationError = null,
-                selectedProductForEdit = productForEdit
-            )
+        aperturaCatalogo?.cancel()
+        aperturaCatalogo = scope.launch {
+            val permisos = try {
+                if (securityService == null) _uiState.value.workerPermissions
+                else securityService.permisosInventarioActuales()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(scanErrorMessage = e.message ?: "No se pudo verificar el permiso de inventario.") }
+                return@launch
+            }
+            if (permisos == null) {
+                _uiState.update { it.copy(scanErrorMessage = "No se pudo verificar esta terminal. Revisa su autorización y la conexión.") }
+                return@launch
+            }
+            val permitido = if (productForEdit == null) permisos.crearProducto
+                else permisos.editarProducto || permisos.ajustarStock || permisos.eliminarProducto
+            if (!permitido) {
+                val accion = if (productForEdit == null) "crear productos" else "editar productos o stock"
+                _uiState.update { it.copy(scanErrorMessage = "Sin permiso para $accion. Revisa Inventario de esta terminal y Permisos de trabajadores en Admin.") }
+                return@launch
+            }
+            _uiState.update {
+                it.copy(
+                    workerPermissions = permisos,
+                    scanErrorMessage = null,
+                    isProductManagerOpen = true,
+                    catalogMutationError = null,
+                    selectedProductForEdit = productForEdit
+                )
+            }
         }
     }
 
@@ -1370,6 +1388,7 @@ class PosViewModel(
                     p.name.lowercase().contains(q) ||
                     p.displayName.lowercase().contains(q) ||
                     p.barcode.contains(q) ||
+                    p.companyCode.orEmpty().contains(q, ignoreCase = true) ||
                     p.gramaje.lowercase().contains(q)
             matchCat && matchQuery && p.active
         }

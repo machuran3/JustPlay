@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -109,6 +111,10 @@ class DeviceSecurityService(
         WorkerPermissions(crearProducto = false, editarProducto = false, eliminarProducto = false, ajustarStock = false)
     )
     val workerPermissionsFlow: StateFlow<WorkerPermissions> = _workerPermissionsFlow.asStateFlow()
+    private val revisionPermisos = Mutex()
+    @Volatile
+    var ventasPermitidas: Boolean = true
+        private set
 
     private var heartbeatJob: Job? = null
 
@@ -272,18 +278,22 @@ class DeviceSecurityService(
             .patch(jsonBody)
             .build()
 
-        client.newCall(request).execute().use { response ->
-            if (response.isSuccessful) {
-                // Verificar si el estado fue revocado en Firebase
-                verifyTerminalAuthorization()
-            }
+        try {
+            client.newCall(request).execute().close()
+        } catch (_: java.io.IOException) {
+            // Una escritura de presencia fallida no impide consultar los permisos.
         }
+        revisionPermisos.withLock { verifyTerminalAuthorization() }
+    }
+
+    suspend fun permisosInventarioActuales(): WorkerPermissions? = revisionPermisos.withLock {
+        if (!verifyTerminalAuthorization()) return@withLock null
+        validateAuthGuard("/productos_catalogo")
+        workerPermissionsFlow.value
     }
 
     suspend fun verifyInventoryPermission(allowed: (WorkerPermissions) -> Boolean): Boolean {
-        if (!verifyTerminalAuthorization()) return false
-        validateAuthGuard("/productos_catalogo")
-        return allowed(workerPermissionsFlow.value)
+        return permisosInventarioActuales()?.let(allowed) == true
     }
 
     private suspend fun verifyTerminalAuthorization(): Boolean = withContext(Dispatchers.IO) {
@@ -326,6 +336,7 @@ class DeviceSecurityService(
 
             if (!posHabilitadoGlobal) {
                 _isDeviceRevokedFlow.value = true
+                ventasPermitidas = false
                 return@withContext false
             }
 
@@ -353,13 +364,9 @@ class DeviceSecurityService(
                         val estado = data["estadoConexion"] as? String ?: "ONLINE"
                         val remoteToken = data["sessionToken"] as? String ?: ""
 
-                        val isPermitted = if (permitirTodasLasPc) {
-                            auth && estado != "DESVINCULADO"
-                        } else {
-                            auth && ventasHabilitadas && estado != "DESVINCULADO"
-                        }
-
-                        val accesoValido = isPermitted && (remoteToken.isBlank() || remoteToken == identity.sessionToken)
+                        val accesoValido = auth && estado != "DESVINCULADO" &&
+                            (remoteToken.isBlank() || remoteToken == identity.sessionToken)
+                        ventasPermitidas = accesoValido && (permitirTodasLasPc || ventasHabilitadas)
                         val inventario = accesoValido && data["inventarioHabilitado"] == true
                         _workerPermissionsFlow.value = permisosGlobales.copy(
                             crearProducto = inventario && permisosGlobales.crearProducto,
@@ -382,6 +389,7 @@ class DeviceSecurityService(
                         }
                         return@withContext accesoValido
                     } else {
+                        ventasPermitidas = false
                         _workerPermissionsFlow.value = permisosGlobales.copy(
                             crearProducto = false, editarProducto = false, eliminarProducto = false, ajustarStock = false
                         )

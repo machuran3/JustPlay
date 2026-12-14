@@ -207,10 +207,14 @@ fun ProductCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Cód: ${product.barcode}",
+                text = "Barras ${product.barcode}",
                 color = TextMuted,
                 fontSize = 10.sp
             )
+
+            product.companyCode?.takeIf { it.isNotBlank() }?.let { codigo ->
+                Text("Empresa $codigo", color = TextMuted, fontSize = 10.sp, maxLines = 1)
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 

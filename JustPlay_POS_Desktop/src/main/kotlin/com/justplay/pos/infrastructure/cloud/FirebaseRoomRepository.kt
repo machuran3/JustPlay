@@ -459,7 +459,7 @@ class FirebaseRoomRepository(
                     "cliente" to clientName,
                     "celular" to clientPhone,
                     "peliculaJuego" to gameOrMovie,
-                    "tiempoConfigurado" to if (durationMinutes > 0) "$durationMinutes min" else "Libre",
+                    "tiempoConfigurado" to if (durationMinutes > 0) "$durationMinutes min" else "Tiempo por asignar",
                     "fechaHora" to fechaHora,
                     "pedidos" to "Alquiler de Sala",
                     "totalCobrado" to price, // Únicamente el precio del alquiler
